@@ -490,7 +490,7 @@ index b27e7cad9..5b0626d7e 100644
  	zc26_huaxiu: "化朽",
  	zc26_huaxiu_info: `出牌阶段限一次，你可以将一种“藏巧”装备牌效果修改为下述对应顺序的牌直到下回合开始：${get.poptip("zc26_zhuge")}、${get.poptip("zc26_bagua")}、${get.poptip("zc26_lingling")}。`,
 diff --git a/apps/core/character/onlyOL/skill.js b/apps/core/character/onlyOL/skill.js
-index 661a36df6..060360954 100644
+index 661a36df6..3a7ece052 100644
 --- a/apps/core/character/onlyOL/skill.js
 +++ b/apps/core/character/onlyOL/skill.js
 @@ -18,25 +18,45 @@ const skills = {
@@ -558,7 +558,47 @@ index 661a36df6..060360954 100644
  			await player.addSkills("olpaiyi");
  		},
  		ai: {
-@@ -518,7 +538,13 @@ const skills = {
+@@ -128,8 +148,14 @@ const skills = {
+ 			return player.countExpansions("olquanji") > 0;
+ 		},
+ 		chooseButton: {
++			// 【私用补丁】按 OL 原文:移去半数“权”(向上取整),原实现只移去一张
+ 			dialog(event, player) {
+-				return ui.create.dialog("排异", player.getExpansions("olquanji"), "hidden");
++				const cards = player.getExpansions("olquanji");
++				return ui.create.dialog(`排异：选择要移去的${get.cnNumber(Math.ceil(cards.length / 2))}张“权”`, cards, "hidden");
++			},
++			select() {
++				const num = Math.ceil(get.player().countExpansions("olquanji") / 2);
++				return [num, num];
+ 			},
+ 			backup(links, player) {
+ 				return {
+@@ -139,7 +165,7 @@ const skills = {
+ 						return false;
+ 					},
+ 					selectCard: -1,
+-					card: links[0],
++					cards: links.slice(0),
+ 					delay: false,
+ 					content: lib.skill.olpaiyi.contentx,
+ 					ai: {
+@@ -164,11 +190,11 @@ const skills = {
+ 		},
+ 		async contentx(event, trigger, player) {
+ 			const { target } = event;
+-			const card = lib.skill.olpaiyi_backup.card;
+-			await player.loseToDiscardpile(card);
++			const cards = lib.skill.olpaiyi_backup.cards;
++			await player.loseToDiscardpile(cards);
+ 			const result = await player
+ 				.chooseControl({
+-					prompt: `权计：令${get.translation(target)}摸两张牌或对其造成一点伤害`,
++					prompt: `排异：令${get.translation(target)}摸两张牌或对其造成1点伤害`,
+ 					controls: ["摸牌", "伤害"],
+ 					choice: get.damageEffect(target, player, player) > 0 ? 1 : 0,
+ 				})
+@@ -518,7 +544,13 @@ const skills = {
  		filter(event, player) {
  			return player.countDiscardableCards(player, "he") >= get.info("olsbrenche").getShaLength() && game.hasPlayer(current => current != player && current.hasCards("he"));
  		},
@@ -572,7 +612,7 @@ index 661a36df6..060360954 100644
  			return Math.max(
  				1,
  				get
-@@ -527,6 +553,12 @@ const skills = {
+@@ -527,6 +559,12 @@ const skills = {
  					.filterInD("d").length
  			);
  		},
@@ -585,7 +625,7 @@ index 661a36df6..060360954 100644
  		usable(skill, player) {
  			return get.info(skill).getShaLength();
  		},
-@@ -2235,25 +2267,9 @@ const skills = {
+@@ -2235,25 +2273,9 @@ const skills = {
  			}
  			_status.characterlist.randomSort();
  
@@ -614,7 +654,7 @@ index 661a36df6..060360954 100644
  			const num = player.countEmptySlot(1);
  			if (!list.length || !num) {
  				return;
-@@ -8728,6 +8744,20 @@ const skills = {
+@@ -8728,6 +8750,20 @@ const skills = {
  		check: () => true,
  		async content(event, trigger, player) {
  			player.addSkill("olrumo");
@@ -635,7 +675,7 @@ index 661a36df6..060360954 100644
  			const skills = player.storage.olguifu_record?.skill;
  			if (skills?.length) {
  				await player.addSkills(skills);
-@@ -8740,7 +8770,9 @@ const skills = {
+@@ -8740,7 +8776,9 @@ const skills = {
  	},
  	olzhouxi: {
  		audio: 2,
@@ -646,7 +686,7 @@ index 661a36df6..060360954 100644
  		initList() {
  			//先用许劭评鉴那个函数初始化一下角色列表
  			if (!_status.characterlist) {
-@@ -8787,10 +8819,10 @@ const skills = {
+@@ -8787,10 +8825,10 @@ const skills = {
  		forced: true,
  		locked: false,
  		async content(event, trigger, player) {
@@ -661,7 +701,7 @@ index 661a36df6..060360954 100644
  			/*const skills = get
  				.info(event.name)
  				.damageSkills
-@@ -8860,13 +8892,16 @@ const skills = {
+@@ -8860,13 +8898,16 @@ const skills = {
  	//OL界马岱
  	olqianxi: {
  		audio: 2,
@@ -685,7 +725,7 @@ index 661a36df6..060360954 100644
  				.set("ai", card => {
  					const player = get.player();
  					let value = 0;
-@@ -8877,9 +8912,10 @@ const skills = {
+@@ -8877,9 +8918,10 @@ const skills = {
  					return value;
  				})
  				.forResult();
@@ -699,7 +739,7 @@ index 661a36df6..060360954 100644
  				color = get.color(card, player);
  			await player.showCards(card, `${get.translation(player)}发动了〖${get.translation(event.name)}〗`);
  			player.addTempSkill(event.name + "_damage");
-@@ -9282,16 +9318,17 @@ const skills = {
+@@ -9282,16 +9324,17 @@ const skills = {
  				charlotte: true,
  				audio: "jsrgshenchong",
  				trigger: { player: "die" },
@@ -720,7 +760,7 @@ index 661a36df6..060360954 100644
  						await game.delayx();
  					}
  					const targets = player
-@@ -13393,7 +13430,8 @@ const skills = {
+@@ -13393,7 +13436,8 @@ const skills = {
  				return false;
  			}
  			const num = Math.abs(ui.selected.targets[0].countCards("e") - target.countCards("e"));
@@ -730,7 +770,7 @@ index 661a36df6..060360954 100644
  		},
  		multitarget: true,
  		multiline: true,
-@@ -13401,8 +13439,9 @@ const skills = {
+@@ -13401,8 +13445,9 @@ const skills = {
  			//ol结算先弃牌再交换
  			const { targets } = event;
  			const num = Math.abs(targets[0].countCards("e") - targets[1].countCards("e"));
@@ -743,10 +783,10 @@ index 661a36df6..060360954 100644
  			await targets[0].swapEquip(targets[1]);
  			await game.delayx();
 diff --git a/apps/core/character/onlyOL/translate.js b/apps/core/character/onlyOL/translate.js
-index 23afeff92..8705f35d2 100644
+index 23afeff92..ea55614dc 100644
 --- a/apps/core/character/onlyOL/translate.js
 +++ b/apps/core/character/onlyOL/translate.js
-@@ -4,9 +4,9 @@ const translates = {
+@@ -4,11 +4,11 @@ const translates = {
  	ol_zhonghui: "OL界钟会",
  	ol_zhonghui_prefix: "OL|界",
  	olquanji: "权计",
@@ -756,8 +796,11 @@ index 23afeff92..8705f35d2 100644
 -	olzili_info: `觉醒技，每个准备阶段，若你“权”的数里大于等于3，你回复1点体力或摸两张牌，然后减少1点体力上限，获得${get.poptip("olpaiyi")}。`,
 +	olzili_info: `觉醒技，每个准备阶段，若你“权”的数量大于等于3，你回复1点体力或摸两张牌，然后获得${get.poptip("olpaiyi")}。`,
  	olpaiyi: "排异",
- 	olpaiyi_info: "出牌阶段限一次，你可以移去一张“权”，指定一名角色并选择：1.其摸两张牌；2.你对其造成1点伤害。然后若其手牌数大于你，执行另一项，本阶段此技能改为限两次。",
+-	olpaiyi_info: "出牌阶段限一次，你可以移去一张“权”，指定一名角色并选择：1.其摸两张牌；2.你对其造成1点伤害。然后若其手牌数大于你，执行另一项，本阶段此技能改为限两次。",
++	olpaiyi_info: "出牌阶段限一次，你可以移去半数“权”（向上取整），指定一名角色并选择：1.其摸两张牌；2.你对其造成1点伤害。然后若其手牌数大于你，执行另一项，本阶段此技能改为限两次。",
  	ol_shen_huangzhong: "OL神黄忠",
+ 	ol_shen_huangzhong_prefix: "OL神",
+ 	shenyu: "神御",
 @@ -254,7 +254,7 @@ const translates = {
  	ol_madai: "OL界马岱",
  	ol_madai_prefix: "OL界",
