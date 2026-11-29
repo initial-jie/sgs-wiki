@@ -2401,7 +2401,7 @@ index 943d3f929..80fd87bf6 100644
  				const read = text => {
  					if (connectionStarted) {
 diff --git a/apps/core/mode/identity.js b/apps/core/mode/identity.js
-index 67fb1b58b..c41b4a37c 100644
+index 67fb1b58b..45985d5ab 100644
 --- a/apps/core/mode/identity.js
 +++ b/apps/core/mode/identity.js
 @@ -3,6 +3,594 @@ import html from "dedent";
@@ -2939,7 +2939,7 @@ index 67fb1b58b..c41b4a37c 100644
 + * 【私用补丁】无间道(sgs-wiki 房规):龙/虎两阵营。身份 lZhu 龙主帅 / lWei 龙护卫 / lGui 龙内鬼(牌背龙,真实阵营虎)、
 + * tZhu / tWei / tGui 同理。牌背(龙/虎)全场公开;主帅公开;各主帅只能看到己方安插在对方的内鬼(龙主帅见虎内鬼),其余只见牌背(房规,盒内规则卡原文是看对方牌背全部)。
 + * 胜利:龙军(lZhu/lWei/tGui)= 龙内鬼死亡;虎军(tZhu/tWei/lGui)= 虎内鬼死亡。主帅死亡不结束游戏,但暴露己方安插在对方的内鬼
-+ * (龙主帅死 → 虎内鬼亮出)。击杀真实同阵营者弃置所有牌;主帅 +1 血 +1 上限;先手主帅随机(猜拳),内部占 game.zhu 位但无主公技。
++ * (龙主帅死 → 虎内鬼亮出)。击杀真实同阵营者弃置所有牌;主帅 +1 血 +1 上限;先手主帅随机(猜拳),内部占 game.zhu 位;两位主帅的主公技都生效(player.isZhu2 / get.zhu 的 wujian 分支),但不发主公技候选框。
 + */
 +const WUJIAN_IDS = ["lZhu", "lWei", "lGui", "tZhu", "tWei", "tGui"];
 +/** 真实阵营:l=龙军 t=虎军 */
@@ -4028,6 +4028,22 @@ index 7335b5c7f..bafba2fa8 100644
  
  		_status.multitarget = false;
  		const skillinfo = get.info(event.skill) || {};
+diff --git a/apps/core/noname/get/index.js b/apps/core/noname/get/index.js
+index 739981712..a4ac16922 100644
+--- a/apps/core/noname/get/index.js
++++ b/apps/core/noname/get/index.js
+@@ -2096,6 +2096,11 @@ export class Get {
+ 				}
+ 				return zhu;
+ 			}
++			if (_status.mode == "wujian") {
++				// 【私用补丁】无间道有两位主帅:找「拥有该主公技」的那位(优先不是 player 自己)
++				const marshals = game.players.filter(current => current.isZhu2() && (!skill || current.hasSkill(skill)));
++				return marshals.find(current => current !== player) || marshals[0] || null;
++			}
+ 			if (!game.zhu) {
+ 				return null;
+ 			}
 diff --git a/apps/core/noname/init/browser.js b/apps/core/noname/init/browser.js
 index 10da4f224..0864b5678 100644
 --- a/apps/core/noname/init/browser.js
@@ -4209,7 +4225,7 @@ index bbc335357..dc07928fa 100644
  			},
  			event.videoId,
 diff --git a/apps/core/noname/library/element/player.js b/apps/core/noname/library/element/player.js
-index 72c08b2d5..b79b593e7 100644
+index 72c08b2d5..2b0c86e1a 100644
 --- a/apps/core/noname/library/element/player.js
 +++ b/apps/core/noname/library/element/player.js
 @@ -511,9 +511,9 @@ export class Player extends HTMLDivElement {
@@ -4259,7 +4275,19 @@ index 72c08b2d5..b79b593e7 100644
  		);
  		let player = this;
  		let evt = _status.event;
-@@ -16421,13 +16433,25 @@ export class Player extends HTMLDivElement {
+@@ -13701,6 +13713,11 @@ export class Player extends HTMLDivElement {
+ 	isZhu2() {
+ 		var player = this,
+ 			mode = get.mode();
++		// 【私用补丁】无间道:双方主帅都算「主公」,武将自带的主公技生效(身份全员同步,各端判断一致)。
++		// 不能直接给两人打 isZhu——身份局里大量逻辑拿 game.zhu.isZhu 当「标准主公」用
++		if (mode == "identity" && _status.mode == "wujian") {
++			return this.identity === "lZhu" || this.identity === "tZhu";
++		}
+ 		if (!this.isZhu) {
+ 			return false;
+ 		}
+@@ -16421,13 +16438,25 @@ export class Player extends HTMLDivElement {
  			}
  		} else if (this.damagepopups.length) {
  			var node = this.damagepopups[0];
