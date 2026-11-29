@@ -136,8 +136,13 @@ export class NonameHallDO {
   handlers = {
     async create(ws, m, key, nick, avatar, config, mode) {
       if (m.onlineKey !== key) return;
+      const rooms = await this.rooms();
+      // 同一个房主(同 key)带着新连接回来重建房间,而他的旧连接还挂着(悄悄断线、心跳还没清到):
+      // 先把旧连接按断开处理——旧房间里的人会收到 selfclose,各自重连回新房间
+      const stale = rooms[key] && rooms[key].ownerId !== m.wsid ? this.byId(rooms[key].ownerId) : null;
+      if (stale) await this.onClose(stale);
       this.setMeta(ws, { nickname: nickname(nick), avatar, room: key, status: null });
-      const rooms = await this.rooms(); rooms[key] = { key, ownerId: m.wsid, config: null, servermode: false }; await this.saveRooms();
+      rooms[key] = { key, ownerId: m.wsid, config: null, servermode: false }; await this.saveRooms();
       this.sendl(ws, "createroom", key);
       await this.updateRooms();
     },
@@ -148,7 +153,9 @@ export class NonameHallDO {
       if (!room) return this.sendl(ws, "enterroomfailed");
       const owner = this.byId(room.ownerId);
       if (!owner) return this.sendl(ws, "enterroomfailed");
-      if (!room.config || (room.config.gameStarted && (!room.config.observe || !room.config.observeReady))) return this.sendl(ws, "enterroomfailed");
+      // 原版这里还会拦「游戏已开始且不允许旁观」的房间,结果掉线的玩家在这种房间里永远回不去。
+      // 改成只要房间已公布就放行:是老玩家重连、旁观还是拒绝,由房主端自己判断(它本来就会判)
+      if (!room.config) return this.sendl(ws, "enterroomfailed");
       // 同一浏览器(onlineKey)在这个房间里的旧连接:切后台 / 断网后重进时旧的那条还没被心跳清掉,会被数成两个人。先按断开处理掉
       if (m.onlineKey) {
         for (const other of this.sockets()) {

@@ -4384,7 +4384,7 @@ index 72c08b2d5..2b0c86e1a 100644
  			// setTimeout(function(){
  			// 	node.delete();
 diff --git a/apps/core/noname/library/index.js b/apps/core/noname/library/index.js
-index 08f9718b5..006e97bad 100644
+index 08f9718b5..635190a68 100644
 --- a/apps/core/noname/library/index.js
 +++ b/apps/core/noname/library/index.js
 @@ -34,7 +34,7 @@ export class Library {
@@ -4591,6 +4591,231 @@ index 08f9718b5..006e97bad 100644
  					frequent: true,
  					intro: "读取剪贴板以解析邀请链接自动加入联机房间",
  				},
+@@ -10302,13 +10341,17 @@ export class Library {
+ 		Character: Element.Character,
+ 		ws: {
+ 			onopen: function () {
++				game.sgsHallLastMsg = Date.now();
++				lib.element.ws.sgsWatchdog();
+ 				if (_status.connectCallback) {
+ 					_status.connectCallback(true);
+ 					delete _status.connectCallback;
+ 				}
+ 			},
+ 			onmessage: function (messageevent) {
++				game.sgsHallLastMsg = Date.now();
+ 				if (messageevent.data == "heartbeat") {
++					game.sgsHallBeats = true; // 这个大厅会发心跳 → 看门狗可以据此判断连接是否已经悄悄断了
+ 					this.send("heartbeat");
+ 					return;
+ 				}
+@@ -10348,7 +10391,7 @@ export class Library {
+ 					alert("连接失败");
+ 				}
+ 			},
+-			onclose: function () {
++			onclose: function (e) {
+ 				if (this._nocallback) {
+ 					return;
+ 				}
+@@ -10360,6 +10403,13 @@ export class Library {
+ 					if ((game.servermode || game.onlinehall) && _status.over) {
+ 						void 0;
+ 					} else {
++						lib.element.ws.sgsLogDrop(e);
++						// 【私用补丁】房主的对局数据全在自己这个页面里:原版一断线就刷新页面,整局直接没了。
++						// 对局进行中改成保留页面、自动重连大厅并重建房间,其他玩家照常走断线重连回到原座位
++						if (lib.element.ws.sgsCanHold()) {
++							lib.element.ws.sgsRejoin(this, e);
++							return;
++						}
+ 						localStorage.setItem(lib.configprefix + "directstart", true);
+ 						game.reload();
+ 					}
+@@ -10370,6 +10420,102 @@ export class Library {
+ 				game.ws = null;
+ 				game.sandbox = null;
+ 			},
++			/** 【私用补丁】记下最近几次断线(时间 / 身份 / 关闭码),以后排查「为什么断」用:localStorage sgs_ws_drops */
++			sgsLogDrop(e) {
++				try {
++					const list = JSON.parse(localStorage.getItem("sgs_ws_drops") || "[]");
++					list.push({ t: new Date().toISOString(), role: game.onlineroom && !game.online ? "host" : "guest", code: e && e.code, reason: e && e.reason, clean: e && e.wasClean, playing: !_status.waitingForPlayer && !_status.over });
++					localStorage.setItem("sgs_ws_drops", JSON.stringify(list.slice(-10)));
++				} catch (err) {
++					/* 仅诊断用 */
++				}
++			},
++			/** 房主、走大厅中转、对局已经开始且没结束 → 断线后保留页面 */
++			sgsCanHold() {
++				return !!(game.onlineroom && !game.online && !game.servermode && lib.node && Array.isArray(lib.node.clients) && !_status.waitingForPlayer && !_status.over && game.players && game.players.length && typeof game.roomId == "string");
++			},
++			/** 房主:与大厅的连接断了 → 不刷新,反复重连;连上后由 roomlist / createroom 两条消息的补丁分支把房间重新建出来 */
++			sgsRejoin(oldWs, e) {
++				const url = (oldWs && oldWs.url) || _status.sgsHallUrl;
++				_status.sgsHallUrl = url;
++				if (game.ws === oldWs || !game.ws || game.ws.readyState > 1) {
++					game.ws = null; // 断着的时候 game.send 直接跳过,不能让它往半开的连接上写(会抛异常打断对局)
++				}
++				if (!_status.sgsRejoining) {
++					_status.sgsRejoining = true;
++					_status.sgsRejoinTries = 0;
++					// 现有的玩家连接都作废了(他们会各自重连回来)。先不当掉线处理,留出重连时间;一分钟后还没回来的再按掉线算
++					for (const client of lib.node.clients) {
++						client.sgsStale = true;
++					}
++					ui.create.toast(`与大厅的连接断开${e && e.code ? "（" + e.code + "）" : ""}，正在重连，对局已保留`);
++					game.log("#r与大厅的连接断开，正在重连……");
++				}
++				clearTimeout(_status.sgsRejoinTimer);
++				const delay = _status.sgsRejoinTries == 0 ? 500 : Math.min(5000, 1000 + _status.sgsRejoinTries * 500);
++				_status.sgsRejoinTimer = setTimeout(() => {
++					_status.sgsRejoinTries++;
++					let ws;
++					const retry = () => lib.element.ws.sgsRejoin(null, null);
++					try {
++						ws = new WebSocket(url);
++					} catch (err) {
++						retry();
++						return;
++					}
++					ws.onerror = () => {};
++					ws.onclose = retry; // 还没连上就断:接着试
++					ws.onopen = () => {
++						ws.onmessage = lib.element.ws.onmessage;
++						ws.onerror = lib.element.ws.onerror;
++						ws.onclose = lib.element.ws.onclose; // 之后再断 → 回到 sgsRejoin
++						game.ws = ws; // 大厅随后会发 roomlist
++					};
++				}, delay);
++			},
++			/** 房主:房间已经重新建好并公布 */
++			sgsRejoined() {
++				delete _status.sgsRejoining;
++				clearTimeout(_status.sgsRejoinTimer);
++				ui.create.toast("已重新连上大厅，等待其他玩家回到房间");
++				game.log("#g已重新连上大厅，等待其他玩家回到房间");
++				clearTimeout(_status.sgsStaleTimer);
++				_status.sgsStaleTimer = setTimeout(() => {
++					if (!lib.node || !Array.isArray(lib.node.clients)) {
++						return;
++					}
++					for (const client of lib.node.clients.slice(0)) {
++						if (client.sgsStale && !client.closed) {
++							client.close(); // 没回来的:按掉线处理(标「离线」、由电脑接管)
++						}
++					}
++				}, 60000);
++			},
++			/** 看门狗:大厅每分钟发一次心跳;连接悄悄死掉(换网络、休眠)时浏览器可能很久都不报 close,这里超过 150 秒没有任何消息就当它断了 */
++			sgsWatchdog() {
++				if (_status.sgsWatchdogOn) {
++					return;
++				}
++				_status.sgsWatchdogOn = true;
++				setInterval(() => {
++					const ws = game.ws;
++					if (!ws || ws.readyState !== 1 || !game.sgsHallBeats || !(game.online || game.onlineroom)) {
++						return;
++					}
++					if (Date.now() - (game.sgsHallLastMsg || 0) < 150000) {
++						return;
++					}
++					game.sgsHallLastMsg = Date.now();
++					const event = { code: 4000, reason: "watchdog", wasClean: false };
++					ws.onclose = null;
++					try {
++						ws.close();
++					} catch (err) {
++						/* 已经断了 */
++					}
++					lib.element.ws.onclose.call(ws, event);
++				}, 20000);
++			},
+ 		},
+ 		/**
+ 		 * @legacy Use {@link lib.element.Player.prototype} instead.
+@@ -11953,6 +12099,12 @@ export class Library {
+ 					this.send("denied", "banned");
+ 				} else if (config.id && lib.playerOL && lib.playerOL[config.id]) {
+ 					var player = lib.playerOL[config.id];
++					// 【私用补丁】房主掉线重连后,这名玩家的旧连接对象还留在名单里(没走过断线流程):摘掉,免得继续往死连接上广播
++					var oldClient = player.ws;
++					if (oldClient && oldClient !== this) {
++						lib.node.clients.remove(oldClient);
++						oldClient.closed = true;
++					}
+ 					player.setNickname();
+ 					player.ws = this;
+ 					player.isAuto = false;
+@@ -12042,6 +12194,19 @@ export class Library {
+ 			 */
+ 			reinited() {
+ 				this.inited = true;
++				// 【私用补丁】房主掉线重连后回来的玩家:他身上若还挂着一条没答复的询问(发在旧连接上,已经丢了),
++				// 普通的单人询问原样重发给他、重新计时;没法重发的(多人同时询问等)由电脑代答这一次,不然要干等到超时
++				var player = lib.playerOL && lib.playerOL[this.id];
++				if (!player || player.ws !== this || !lib.node || !lib.node.torespond) {
++					return;
++				}
++				var pending = lib.node.torespond[player.playerid];
++				var evt = _status.event;
++				if (pending === "_noname_waiting" && _status.paused && evt && evt.player === player && !evt._global_waiting && typeof evt.send == "function" && /^choose/.test(evt.name)) {
++					evt.send();
++				} else if (pending === "_noname_waiting" || (pending && pending._noname_waiting)) {
++					player.unwait("ai");
++				}
+ 			},
+ 			/**
+ 			 * @this {import("./element/client.js").Client}
+@@ -12395,6 +12560,10 @@ export class Library {
+ 				if (game.online || game.onlineroom) {
+ 					if ((game.servermode || game.onlinehall) && _status.over) {
+ 						// later
++					} else if (game.online && !game.observe && typeof game.roomId == "string") {
++						// 【私用补丁】房主那边断了(房间暂时消失):记住房间号,刷新后等房主重连把房间建回来再自动进去。
++						// 原版这里直接忘掉房间,大家只能回大厅
++						game.saveConfig("tmp_user_roomId", game.roomId);
+ 					} else {
+ 						game.saveConfig("tmp_user_roomId");
+ 					}
+@@ -12407,6 +12576,13 @@ export class Library {
+ 				// }
+ 			},
+ 			createroom: function (index, config, mode) {
++				if (_status.sgsRejoining) {
++					// 【私用补丁】房主掉线重连:房间名额拿回来了,把房间设置重新公布出去(原流程这里会切模式、清空对局)
++					game.roomId = index;
++					game.send("server", "config", lib.configOL);
++					lib.element.ws.sgsRejoined();
++					return;
++				}
+ 				game.online = false;
+ 				game.onlineroom = true;
+ 				game.roomId = index;
+@@ -12420,6 +12596,13 @@ export class Library {
+ 				ui.create.connecting(true);
+ 			},
+ 			roomlist: function (list, events, clients, wsid) {
++				if (_status.sgsRejoining) {
++					// 【私用补丁】房主掉线重连:只做「报 key + 重新建房」,不走下面的大厅初始化(那会清场、强制结束对局)
++					game.send("server", "key", [game.onlineKey, lib.version]);
++					game.wsid = wsid;
++					game.send("server", "create", game.roomId, get.connectNickname(), lib.config.connect_avatar);
++					return;
++				}
+ 				game.send("server", "key", [game.onlineKey, lib.version]);
+ 				game.online = true;
+ 				game.onlinehall = true;
+@@ -12504,7 +12687,7 @@ export class Library {
+ 							} else {
+ 								ui.create.connecting();
+ 								(function () {
+-									var n = 10;
++									var n = 50; // 【私用补丁】等房间出现的时间 5 秒 → 25 秒(房主掉线重连需要时间)
+ 									var id = lib.config.tmp_user_roomId;
+ 									var interval = setInterval(function () {
+ 										if (n > 0) {
 diff --git a/apps/core/noname/ui/click/index.js b/apps/core/noname/ui/click/index.js
 index add63cd56..ac777511e 100644
 --- a/apps/core/noname/ui/click/index.js
