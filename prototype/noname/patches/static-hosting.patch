@@ -2401,10 +2401,10 @@ index 943d3f929..80fd87bf6 100644
  				const read = text => {
  					if (connectionStarted) {
 diff --git a/apps/core/mode/identity.js b/apps/core/mode/identity.js
-index 67fb1b58b..9d2093cf9 100644
+index 67fb1b58b..c41b4a37c 100644
 --- a/apps/core/mode/identity.js
 +++ b/apps/core/mode/identity.js
-@@ -3,6 +3,542 @@ import html from "dedent";
+@@ -3,6 +3,594 @@ import html from "dedent";
  
  export const type = "mode";
  
@@ -2632,12 +2632,22 @@ index 67fb1b58b..9d2093cf9 100644
 + */
 +const sgsChooseTogether = async (event, zhuBox) => {
 +	const zhu = game.zhu;
-+	const zhuIsHuman = zhu === game.me || zhu.isOnline();
++	// 无间道:双方主帅都是「先选先亮」的那一方(规则:双方主帅同时选将并同时亮出,其余角色再选将)。
++	// 两位主帅都不发主公技候选,候选数同普通身份,两人的选择等都选完再一起亮出来
++	const wujian = _status.mode === "wujian";
++	const leaders = wujian ? [zhu].concat(game.players.filter(current => current !== zhu && (current.identity === "lZhu" || current.identity === "tZhu"))) : [zhu];
++	const isHuman = current => current === game.me || current.isOnline();
++	const anyHumanLeader = leaders.some(isHuman);
 +	const together = (event.sgsTogether = { results: {}, zhuGroup: false });
 +	const selectButton = lib.configOL.double_character ? 2 : 1;
-+	const others = game.players.filter(current => current !== zhu);
-+	const free = event.list.filter(name => !zhuBox.includes(name));
-+	const num = Math.floor(free.length / Math.max(1, others.length));
++	const others = game.players.filter(current => !leaders.includes(current));
++	const free = wujian ? event.list.slice(0) : event.list.filter(name => !zhuBox.includes(name));
++	const num = Math.floor(free.length / Math.max(1, wujian ? game.players.length : others.length));
++	const leaderWord = wujian ? "双方主帅" : "主公";
++	const boxes = new Map();
++	for (const leader of leaders) {
++		boxes.set(leader, wujian ? free.randomRemove(Math.min(num, lib.configOL[`choice_${leader.identity}`] || 4)) : zhuBox);
++	}
 +	const entries = [];
 +	for (const current of others) {
 +		const num2 = lib.configOL[`choice_${current.identity}`];
@@ -2645,14 +2655,20 @@ index 67fb1b58b..9d2093cf9 100644
 +		if (current.special_identity) {
 +			title = `选择角色（${get.translation(current.special_identity)}）`;
 +		}
-+		entries.push([current, [zhuIsHuman ? `${title}（主公选好后才能确定）` : title, [free.randomRemove(Math.min(num, num2)), "characterx"]], selectButton, true]);
++		entries.push([current, [anyHumanLeader ? `${title}（${leaderWord}选好后才能确定）` : title, [free.randomRemove(Math.min(num, num2)), "characterx"]], selectButton, true]);
 +	}
 +	game.broadcastAll(() => {
 +		_status.sgsZhuPicked = false;
 +	});
 +	if (lib.configOL.change_choice !== false) {
 +		// 换将:新将都从「没发给任何人、也不在君主框里」的 free 里抽;其余玩家换下的放回 free
-+		lib.sgsSwap.register(zhu, (event.sgsZhuExtra || []).slice(0), free, false);
++		if (wujian) {
++			for (const leader of leaders) {
++				lib.sgsSwap.register(leader, boxes.get(leader), free, true);
++			}
++		} else {
++			lib.sgsSwap.register(zhu, (event.sgsZhuExtra || []).slice(0), free, false);
++		}
 +		for (const [current, args] of entries) {
 +			lib.sgsSwap.register(current, args[1][0], free, true);
 +		}
@@ -2700,73 +2716,107 @@ index 67fb1b58b..9d2093cf9 100644
 +			}
 +		});
 +
-+	const onZhuPicked = result => {
++	/** 一名先选者交回结果(超时 / 掉线 / 电脑 = 空)→ 定下他选的武将名,暂不亮出 */
++	const resolveLinks = (leader, result) => {
 +		let links = result && Array.isArray(result.links) ? result.links.slice(0) : [];
 +		if (!links.length) {
-+			// 超时 / 掉线:从他当前的候选(算上换将)里随机
-+			const hand = _status.sgsSwap && _status.sgsSwap[zhu.playerid];
-+			const box = zhuBox.filter(name => !hand || !hand.init.includes(name) || hand.left.includes(name)).concat(hand ? hand.got : []);
++			// 从他当前的候选(算上换将)里随机
++			const hand = _status.sgsSwap && _status.sgsSwap[leader.playerid];
++			const box = boxes
++				.get(leader)
++				.filter(name => !hand || !hand.init.includes(name) || hand.left.includes(name))
++				.concat(hand ? hand.got : []);
 +			links = box.randomGets(selectButton).map(name => {
 +				const replacements = lib.characterReplace[name];
 +				return replacements && replacements.length ? replacements.randomGet() : name;
 +			});
 +		}
-+		if (!zhu.name) {
-+			zhu.init(links[0], links[1]);
-+		}
-+		event.list2.remove(get.sourceCharacter(zhu.name1));
-+		event.list2.remove(get.sourceCharacter(zhu.name2));
++		return links;
++	};
++	/** 先选者全部选好:一起亮出,放开其余玩家的「确定」 */
++	const revealLeaders = picks => {
 +		const addMaxHp = game.players.length > 4;
-+		if (addMaxHp && !zhu.isInitFilter("noZhuHp")) {
-+			zhu.maxHp++;
-+			zhu.hp++;
-+			zhu.update();
-+		}
-+		game.broadcast(
-+			(zhu, name, name2, addMaxHp) => {
-+				if (!zhu.name) {
-+					zhu.init(name, name2);
++		for (const leader of leaders) {
++			const links = picks.get(leader);
++			if (!leader.name) {
++				leader.init(links[0], links[1]);
++			}
++			event.list2.remove(get.sourceCharacter(leader.name1));
++			event.list2.remove(get.sourceCharacter(leader.name2));
++			if (addMaxHp && !leader.isInitFilter("noZhuHp")) {
++				leader.maxHp++;
++				leader.hp++;
++				leader.update();
++				leader.sgsMarshalHp = true; // 无间道开局补「主帅 +1」时据此跳过
++			}
++			game.broadcast(
++				(leader, name, name2, addMaxHp) => {
++					const fresh = !leader.name;
++					if (fresh) {
++						leader.init(name, name2);
++					}
++					// 自己端在点确定时已经先 init 过(无间道主帅),体力加成仍要补上
++					if (addMaxHp && !leader.isInitFilter("noZhuHp") && !leader.sgsMarshalHp) {
++						leader.sgsMarshalHp = true;
++						leader.maxHp++;
++						leader.hp++;
++						leader.update();
++					}
++				},
++				leader,
++				links[0],
++				links[1],
++				addMaxHp
++			);
++			if (leader === zhu) {
++				const type = get.selectGroup(zhu.name1, true);
++				if (type !== "default") {
++					zhu._groupChosen = type;
 +				}
-+				if (addMaxHp && !zhu.isInitFilter("noZhuHp")) {
-+					zhu.maxHp++;
-+					zhu.hp++;
-+					zhu.update();
-+				}
-+			},
-+			zhu,
-+			links[0],
-+			links[1],
-+			addMaxHp
-+		);
-+		const type = get.selectGroup(zhu.name1, true);
-+		if (type !== "default") {
-+			zhu._groupChosen = type;
++				together.zhuGroup = get.selectGroup(zhu.name1).length > 0;
++			} else {
++				// 另一位主帅:结果并进「其余玩家」那一份,后面的选势力 / 收尾流程照常处理他
++				together.results[leader.playerid] = { links };
++			}
 +		}
-+		together.zhuGroup = get.selectGroup(zhu.name1).length > 0;
++		if (wujian) {
++			game.log(zhu, "先行动（双方主帅的先手随机决定，代替猜拳）");
++		}
 +		// 放开其余玩家的「确定」
 +		game.broadcastAll(() => {
 +			_status.sgsZhuPicked = true;
 +			const current = _status.event;
 +			if (current && current.name === "chooseButton" && current.dialog) {
 +				const caption = current.dialog.querySelector(".caption");
-+				if (caption && caption.innerHTML.includes("主公选好后才能确定")) {
-+					caption.innerHTML = caption.innerHTML.replace("（主公选好后才能确定）", "（主公已选好）");
++				if (caption && caption.innerHTML.includes("选好后才能确定）")) {
++					caption.innerHTML = caption.innerHTML.replace(/（(主公|双方主帅)选好后才能确定）/, "（$1已选好）");
 +				}
 +				game.check();
 +			}
 +		});
 +	};
 +
-+	const zhuArgs = [["选择角色", [zhuBox, "characterx"]], selectButton, true];
-+	let zhuPromise;
-+	if (zhuIsHuman) {
-+		zhuPromise = choose(zhu, zhuArgs, null, false, base).then(onZhuPicked);
-+	} else {
-+		// 电脑(或掉线 / 托管)君主:直接随机一张,原流程的 ai 也是纯随机。
-+		// 不能给它建选将事件——本机事件的结果要等同一批事件都跑完才交回这里,而房主自己的选将框又在等君主选完,会互相卡死。
-+		onZhuPicked({ links: [] });
-+		zhuPromise = Promise.resolve();
-+	}
++	// 无间道主帅:自己端点了确定就先把自己的武将摆上(别人要等双方都选好才看得到)
++	const leaderCallback = wujian
++		? (player, result) => {
++				if (game.online || player === game.me) {
++					player.init(result.links[0], result.links[1]);
++				}
++			}
++		: null;
++	const picks = new Map();
++	const leaderPromises = leaders.map(leader => {
++		if (!isHuman(leader)) {
++			// 电脑(或掉线 / 托管):直接随机一张,原流程的 ai 也是纯随机。
++			// 不能给它建选将事件——本机事件的结果要等同一批事件都跑完才交回这里,而房主自己的选将框又在等先选者选完,会互相卡死。
++			picks.set(leader, resolveLinks(leader, null));
++			return Promise.resolve();
++		}
++		return choose(leader, [["选择角色", [boxes.get(leader), "characterx"]], selectButton, true], leaderCallback, false, base).then(result => {
++			picks.set(leader, resolveLinks(leader, result));
++		});
++	});
++	const leadersDone = Promise.all(leaderPromises).then(() => revealLeaders(picks));
 +	const callback = (player, result) => {
 +		if (game.online || player === game.me) {
 +			player.init(result.links[0], result.links[1]);
@@ -2780,9 +2830,10 @@ index 67fb1b58b..9d2093cf9 100644
 +		}
 +	});
 +	// 房主本机的倒计时读的也是 lib.configOL.choose_timeout:按自己的身份摆正
-+	lib.configOL.choose_timeout = String(zhu === game.me ? base : base + 60);
-+	await zhuPromise;
-+	together.results = Object.fromEntries(await Promise.all(otherPromises));
++	lib.configOL.choose_timeout = String(leaders.includes(game.me) ? base : base + 60);
++	await leadersDone;
++	const otherResults = Object.fromEntries(await Promise.all(otherPromises));
++	together.results = { ...together.results, ...otherResults };
 +	lib.configOL.choose_timeout = String(base);
 +};
 +
@@ -2911,7 +2962,8 @@ index 67fb1b58b..9d2093cf9 100644
 +		.sort((a, b) => a - b)
 +		.map(n => table[n]);
 +	const cfg = lib.config.mode_config.identity;
-+	for (const id of WUJIAN_IDS) {
++	// 这个函数会被 broadcastAll 整段发到客人端执行,不能引用本文件顶层的常量(WUJIAN_IDS 在那边取不到,会报 ReferenceError)
++	for (const id of ["lZhu", "lWei", "lGui", "tZhu", "tWei", "tGui"]) {
 +		cfg[`choice_${id}`] = id.endsWith("Gui") ? cfg.choice_nei ?? 5 : cfg.choice_zhong ?? 4;
 +	}
 +};
@@ -2920,7 +2972,7 @@ index 67fb1b58b..9d2093cf9 100644
 +	const marshals = game.players.filter(current => current.identity === "lZhu" || current.identity === "tZhu");
 +	game.zhu = marshals.randomGet() || game.players[0];
 +	broadcastWujianDisplay();
-+	game.log(game.zhu, "猜拳获胜,先行动");
++	// 先手提示放到选将之后(这时还没有武将名,写记录只会出「[object HTMLDivElement]」)
 +};
 +/** 主机:同 3v3v2,把全员身份同步到各端(牌背要靠它画),显示层再按观看者裁剪;联机流程里要在标准的「全员置猜」发送之后再调一次 */
 +const broadcastWujianDisplay = () => {
@@ -2947,7 +2999,7 @@ index 67fb1b58b..9d2093cf9 100644
  /** @type { importModeConfig } */
  export default {
  	name: "identity",
-@@ -75,9 +611,7 @@ export default {
+@@ -75,9 +663,7 @@ export default {
  		},
  		async (event, trigger, player) => {
  			if (lib.config.new_tutorial) {
@@ -2958,7 +3010,7 @@ index 67fb1b58b..9d2093cf9 100644
  				return;
  			}
  
-@@ -205,6 +739,27 @@ export default {
+@@ -205,6 +791,27 @@ export default {
  			};
  			if (_status.connectMode) {
  				_status.mode = lib.configOL.identity_mode;
@@ -2986,7 +3038,7 @@ index 67fb1b58b..9d2093cf9 100644
  				if (_status.mode == "zhong") {
  					lib.configOL.number = 8;
  					if (lib.configOL.zhong_card) {
-@@ -233,11 +788,24 @@ export default {
+@@ -233,11 +840,24 @@ export default {
  				if (lib.configOL.number < 2) {
  					lib.configOL.number = 2;
  				}
@@ -3012,7 +3064,7 @@ index 67fb1b58b..9d2093cf9 100644
  				if (_status.mode == "normal" && (get.config("enable_commoner") || get.config("double_nei"))) {
  					const identity = get.config("enable_commoner") ? "commoner" : "nei";
  					for (const list of lib.config.mode_config.identity.identity.slice(1)) {
-@@ -253,7 +821,7 @@ export default {
+@@ -253,7 +873,7 @@ export default {
  						list.push(identity);
  					}
  				}
@@ -3021,7 +3073,7 @@ index 67fb1b58b..9d2093cf9 100644
  					lib.onwash.push(yearLimitCheck);
  				}
  				for (const current of game.players) {
-@@ -335,7 +903,46 @@ export default {
+@@ -335,7 +955,49 @@ export default {
  						game.zhong.addSkill("sheshen");
  					}
  				}
@@ -3042,6 +3094,9 @@ index 67fb1b58b..9d2093cf9 100644
 +					}, game.zhu);
 +				}
 +				if (_status.mode === "wujian") {
++					if (!_status.connectMode) {
++						game.log(game.zhu, "先行动（双方主帅的先手随机决定，代替猜拳）");
++					}
 +					// 无间道:两名主帅各 +1 血 +1 上限。占 zhu 位的那位在某些路径(联机 >4 人)会先吃到标准主公 +1:
 +					// 单将时直接比当前上限与武将原上限判断是否已加过,双将等算不出原值时按「联机且 >4 人且是 zhu」估计
 +					for (const marshal of game.players.filter(current => current.identity === "lZhu" || current.identity === "tZhu")) {
@@ -3052,7 +3107,7 @@ index 67fb1b58b..9d2093cf9 100644
 +						} else {
 +							already = game.players.length > 4 && marshal === game.zhu && _status.connectMode;
 +						}
-+						if (already || marshal.isInitFilter("noZhuHp")) {
++						if (already || marshal.sgsMarshalHp || marshal.isInitFilter("noZhuHp")) {
 +							continue;
 +						}
 +						game.broadcastAll(player => {
@@ -3069,7 +3124,7 @@ index 67fb1b58b..9d2093cf9 100644
  					skill;
  				if (enhance_zhu) {
  					if (_status.connectMode) {
-@@ -537,13 +1144,30 @@ export default {
+@@ -537,13 +1199,30 @@ export default {
  					//player.node.name.dataset.nature=get.groupnature(player.group);
  				}
  			}
@@ -3101,7 +3156,7 @@ index 67fb1b58b..9d2093cf9 100644
  			if (lib.configOL.identity_mode != "zhong") {
  				if (lib.configOL.identity_mode == "stratagem") {
  					uiintro.add('<div class="text chat">首轮强化：' + (lib.configOL.round_one_use_fury ? "开启" : "关闭"));
-@@ -649,6 +1273,36 @@ export default {
+@@ -649,6 +1328,36 @@ export default {
  						cai: "猜",
  					};
  				}
@@ -3138,7 +3193,7 @@ index 67fb1b58b..9d2093cf9 100644
  			} else {
  				if (get.config("enable_commoner")) {
  					return {
-@@ -678,10 +1332,10 @@ export default {
+@@ -678,10 +1387,10 @@ export default {
  			for (var i in list) {
  				switch (i) {
  					case "fan":
@@ -3151,7 +3206,7 @@ index 67fb1b58b..9d2093cf9 100644
  						break;
  					case "nei":
  						list[i] = "内奸";
-@@ -689,6 +1343,27 @@ export default {
+@@ -689,6 +1398,27 @@ export default {
  					case "commoner":
  						list[i] = "平民";
  						break;
@@ -3179,7 +3234,7 @@ index 67fb1b58b..9d2093cf9 100644
  					case "zhu":
  						list[i] = "主公";
  						break;
-@@ -741,6 +1416,18 @@ export default {
+@@ -741,6 +1471,18 @@ export default {
  					case "stratagem":
  						str2 = get.cnNumber(get.playerNumber()) + "人谋攻" + "-" + lib.translate[game.me.identity + "2"];
  						break;
@@ -3198,7 +3253,7 @@ index 67fb1b58b..9d2093cf9 100644
  					default:
  						str2 = get.cnNumber(get.playerNumber()) + "人" + get.translation(lib.config.mode) + " - " + lib.translate[game.me.identity + "2"];
  				}
-@@ -789,6 +1476,12 @@ export default {
+@@ -789,6 +1531,12 @@ export default {
  		 * @param {boolean} [me] - 兼容旧逻辑的保留参数，目前不会影响显示范围。
  		 */
  		showIdentity(me) {
@@ -3211,7 +3266,7 @@ index 67fb1b58b..9d2093cf9 100644
  			for (const player of game.players) {
  				// if(me===false&&player==game.me) continue;
  				player.node.identity.classList.remove("guessing");
-@@ -911,6 +1604,104 @@ export default {
+@@ -911,6 +1659,104 @@ export default {
  				}
  				return;
  			}
@@ -3316,7 +3371,7 @@ index 67fb1b58b..9d2093cf9 100644
  			if (!game.zhu) {
  				if (get.population("fan") == 0) {
  					switch (me.identity) {
-@@ -1853,8 +2644,8 @@ export default {
+@@ -1853,8 +2699,8 @@ export default {
  						if (event.zhongmode) {
  							identityChoices = ["random", "zhu", "mingzhong", "zhong", "fan", "nei"];
  						} else {
@@ -3327,7 +3382,7 @@ index 67fb1b58b..9d2093cf9 100644
  								identityChoices.push("commoner");
  							}
  						}
-@@ -2109,7 +2900,13 @@ export default {
+@@ -2109,7 +2955,13 @@ export default {
  						currentPlayer.identityShown = false;
  					}
  
@@ -3342,7 +3397,7 @@ index 67fb1b58b..9d2093cf9 100644
  						for (const currentPlayer of game.players) {
  							delete currentPlayer.special_identity;
  						}
-@@ -2552,7 +3349,13 @@ export default {
+@@ -2552,7 +3404,13 @@ export default {
  						}
  						currentPlayer.identityShown = false;
  					}
@@ -3357,7 +3412,7 @@ index 67fb1b58b..9d2093cf9 100644
  						const map = {};
  						const zhongs = game.filterPlayer(current => current.identity === "zhong");
  						const fans = game.filterPlayer(current => current.identity === "fan");
-@@ -2605,6 +3408,7 @@ export default {
+@@ -2605,6 +3463,7 @@ export default {
  								}
  								zhu.setIdentity();
  								zhu.node.identity.classList.remove("guessing");
@@ -3365,7 +3420,7 @@ index 67fb1b58b..9d2093cf9 100644
  								me.setIdentity(identity);
  								me.node.identity.classList.remove("guessing");
  								if (me.special_identity) {
-@@ -2618,6 +3422,17 @@ export default {
+@@ -2618,6 +3477,17 @@ export default {
  							currentPlayer.identity
  						);
  					}
@@ -3383,7 +3438,7 @@ index 67fb1b58b..9d2093cf9 100644
  
  					let list;
  					const list2 = [];
-@@ -2659,6 +3474,11 @@ export default {
+@@ -2659,6 +3529,11 @@ export default {
  						}
  						(hasZhugong ? list2 : list3).push(name);
  					}
@@ -3395,7 +3450,7 @@ index 67fb1b58b..9d2093cf9 100644
  					game.broadcast(availableCharacters => {
  						for (const name in lib.characterReplace) {
  							const replacements = lib.characterReplace[name];
-@@ -2719,7 +3539,22 @@ export default {
+@@ -2719,7 +3594,22 @@ export default {
  							zhuListUnique.sort(lib.sort.character);
  							return zhuListUnique;
  						};
@@ -3412,14 +3467,14 @@ index 67fb1b58b..9d2093cf9 100644
 +							);
 +						}
 +					}
-+					if (!event.zhongmode && lib.configOL.choose_together !== false) {
++					if (!event.zhongmode && (lib.configOL.choose_together !== false || _status.mode === "wujian")) {
 +						// 【私用补丁】同时选将:君主和其余玩家一起选,下面两步(君主结果 / 其余玩家选将)都跳过
 +						await sgsChooseTogether(event, list);
 +						return;
  					}
  					const chooseButtonEvent = game.zhu.chooseButton(true);
  					chooseButtonEvent.set("selectButton", lib.configOL.double_character ? 2 : 1);
-@@ -2727,6 +3562,10 @@ export default {
+@@ -2727,6 +3617,10 @@ export default {
  					chooseButtonEvent.set("ai", () => Math.random());
  				},
  				async (event, trigger, player, result) => {
@@ -3430,7 +3485,7 @@ index 67fb1b58b..9d2093cf9 100644
  					if (!game.zhu.name) {
  						game.zhu.init(result.links[0], result.links[1]);
  					}
-@@ -2774,6 +3613,9 @@ export default {
+@@ -2774,6 +3668,9 @@ export default {
  				},
  				// step 2
  				async (event, trigger, player) => {
@@ -3440,7 +3495,7 @@ index 67fb1b58b..9d2093cf9 100644
  					const list = [];
  					const selectButton = lib.configOL.double_character ? 2 : 1;
  
-@@ -2799,6 +3641,11 @@ export default {
+@@ -2799,6 +3696,11 @@ export default {
  						}
  						list.push([currentPlayer, [str, [event.list.randomRemove(Math.min(num, num2)), "characterx"]], selectButton, true]);
  					}
@@ -3452,7 +3507,7 @@ index 67fb1b58b..9d2093cf9 100644
  					game.me.chooseButtonOL(list, (player, result) => {
  						if (game.online || player === game.me) {
  							player.init(result.links[0], result.links[1]);
-@@ -2807,6 +3654,10 @@ export default {
+@@ -2807,6 +3709,10 @@ export default {
  				},
  				// step 3
  				async (event, trigger, player, result) => {
@@ -3463,7 +3518,7 @@ index 67fb1b58b..9d2093cf9 100644
  					let shen = [];
  					for (const id in result) {
  						if (result[id] && result[id].links) {
-@@ -2831,6 +3682,11 @@ export default {
+@@ -2831,6 +3737,11 @@ export default {
  							shen.push(lib.playerOL[id]);
  						}
  					}
@@ -3475,7 +3530,7 @@ index 67fb1b58b..9d2093cf9 100644
  					event.result2 = result;
  					if (shen.length) {
  						shen = shen.map(currentPlayer => {
-@@ -2957,6 +3813,22 @@ export default {
+@@ -2957,6 +3868,22 @@ export default {
  		fan: "反",
  		commoner: "民",
  		cai: "猜",
@@ -3498,7 +3553,7 @@ index 67fb1b58b..9d2093cf9 100644
  		cai2: "猜",
  		rZhu: "主",
  		rZhong: "忠",
-@@ -2980,6 +3852,20 @@ export default {
+@@ -2980,6 +3907,20 @@ export default {
  		nei2: "内奸",
  		fan2: "反贼",
  		commoner2: "平民",
@@ -3519,7 +3574,7 @@ index 67fb1b58b..9d2093cf9 100644
  		random2: "随机",
  		enemy: "敌",
  		friend: "友",
-@@ -2998,6 +3884,16 @@ export default {
+@@ -2998,6 +3939,16 @@ export default {
  		ai_strategy_5: "天使",
  		ai_strategy_6: "仇主",
  		yexinbilu: "野心毕露",
@@ -3536,7 +3591,7 @@ index 67fb1b58b..9d2093cf9 100644
  		stratagem_insight: "洞察",
  		sixiang_zhuque: "朱雀",
  		sixiang_xuanwu: "玄武",
-@@ -3102,6 +3998,40 @@ export default {
+@@ -3102,6 +4053,40 @@ export default {
  				if (_status.mode === "stratagem") {
  					return;
  				}
@@ -3577,7 +3632,7 @@ index 67fb1b58b..9d2093cf9 100644
  				if (_status.mode === "purple") {
  					if (source) {
  						if (this.identity === "rZhu" || this.identity === "bZhu") {
-@@ -3133,6 +4063,29 @@ export default {
+@@ -3133,6 +4118,29 @@ export default {
  						});
  					}
  				}
@@ -3607,7 +3662,7 @@ index 67fb1b58b..9d2093cf9 100644
  				if (this.identity === "fan" && source) {
  					source.draw(3);
  				} else if (this.identity === "commoner" && source) {
-@@ -3400,6 +4353,34 @@ export default {
+@@ -3400,6 +4408,34 @@ export default {
  			 * @this { Player }
  			 * @returns { void }
  			 */
@@ -3642,7 +3697,7 @@ index 67fb1b58b..9d2093cf9 100644
  			showIdentity() {
  				this.node.identity.classList.remove("guessing");
  				this.identityShown = true;
-@@ -3913,6 +4894,65 @@ export default {
+@@ -3913,6 +4949,65 @@ export default {
  				}
  				return -7;
  			}
@@ -3708,7 +3763,7 @@ index 67fb1b58b..9d2093cf9 100644
  			if (_status.mode === "stratagem") {
  				if (!game.zhu) {
  					if (from.identity === "nei" || to.identity === "nei") {
-@@ -4591,6 +5631,88 @@ export default {
+@@ -4591,6 +5686,88 @@ export default {
  		},
  	},
  	skill: {
