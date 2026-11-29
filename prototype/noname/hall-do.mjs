@@ -26,7 +26,8 @@ export class NonameHallDO {
   // ── 连接元数据(attachment) ──
   meta(ws) { try { return ws.deserializeAttachment() || {}; } catch { return {}; } }
   setMeta(ws, patch) { const m = { ...this.meta(ws), ...patch }; try { ws.serializeAttachment(m); } catch { /* ignore */ } return m; }
-  sockets() { try { return this.state.getWebSockets(); } catch { return []; } }
+  // gone = 已经按「断开」处理过的连接(心跳超时 / 被同一浏览器的新连接顶替)。对端若已失联,close() 之后运行时可能还会把它列出来一阵子,这里一律当它不存在
+  sockets() { try { return this.state.getWebSockets().filter((ws) => !this.meta(ws).gone); } catch { return []; } }
   byId(id) { return this.sockets().find((ws) => this.meta(ws).wsid === id) || null; }
   sendl(ws, ...args) { try { ws.send(JSON.stringify(args)); } catch { try { ws.close(); } catch { /* ignore */ } } }
 
@@ -36,7 +37,12 @@ export class NonameHallDO {
 
   async buildRoomList() {
     const rooms = await this.rooms(), out = [], count = {};
-    for (const ws of this.sockets()) { const m = this.meta(ws); if (m.room && !m.servermode) count[m.room] = (count[m.room] || 0) + 1; }
+    // 人数只数「真在房里」的连接:房主自己 + 已被放进房间(owner = 房主)的玩家。
+    // 原版按 room 字段数,进房失败的人也会被算进去,房间列表上就多出人来(没满也显示满)
+    for (const ws of this.sockets()) {
+      const m = this.meta(ws), room = m.room && rooms[m.room];
+      if (room && !m.servermode && (m.wsid === room.ownerId || m.owner === room.ownerId)) count[m.room] = (count[m.room] || 0) + 1;
+    }
     let dirty = false;
     for (const key of Object.keys(rooms)) {
       const room = rooms[key], owner = this.byId(room.ownerId);
@@ -76,6 +82,7 @@ export class NonameHallDO {
   async webSocketMessage(ws, data) {
     const raw = typeof data === "string" ? data : new TextDecoder().decode(data);
     const m = this.meta(ws);
+    if (m.gone) return;
     if (raw === "heartbeat") { this.setMeta(ws, { beat: false }); return; }
     if (m.owner) { // 房内玩家 → 原样转给房主
       const owner = this.byId(m.owner);
@@ -95,6 +102,8 @@ export class NonameHallDO {
   async webSocketError(ws) { await this.onClose(ws); }
   async onClose(ws) {
     const m = this.meta(ws);
+    if (m.gone) return; // 已处理过(心跳超时 / 被顶替时主动处理,之后运行时可能再回调一次)
+    this.setMeta(ws, { gone: true });
     try { ws.close(1000, "bye"); } catch { /* 已关 */ }
     const rooms = await this.rooms(); let dirty = false;
     for (const key of Object.keys(rooms)) {
@@ -113,11 +122,15 @@ export class NonameHallDO {
     const list = this.sockets();
     for (const ws of list) {
       const m = this.meta(ws);
-      if (m.beat) { try { ws.close(1000, "heartbeat timeout"); } catch { /* ignore */ } continue; }
+      // 上一轮没应答:按断开处理(通知房主腾座位、刷新房间列表)。不能只 close()——对端失联时运行时不一定回调 webSocketClose
+      if (m.beat) { await this.onClose(ws); continue; }
       this.setMeta(ws, { beat: true });
       try { ws.send("heartbeat"); } catch { try { ws.close(); } catch { /* ignore */ } }
     }
-    if (this.sockets().length) await this.state.storage.setAlarm(Date.now() + HEARTBEAT_MS);
+    if (this.sockets().length) {
+      await this.updateRooms(); // 顺手给大厅里的人重发一遍房间列表,万一哪次更新漏了,一分钟内自己纠正
+      await this.state.storage.setAlarm(Date.now() + HEARTBEAT_MS);
+    }
   }
 
   handlers = {
@@ -130,12 +143,21 @@ export class NonameHallDO {
     },
     async enter(ws, m, key, nick, avatar) {
       const rooms = await this.rooms(), room = rooms[key];
+      this.setMeta(ws, { nickname: nickname(nick), avatar });
+      // 进房失败的人留在大厅:不登记 room(原版先登记再判断,失败者会一直被算作房内人数,而且再也收不到房间列表更新)
       if (!room) return this.sendl(ws, "enterroomfailed");
-      this.setMeta(ws, { nickname: nickname(nick), avatar, room: key, status: null });
       const owner = this.byId(room.ownerId);
       if (!owner) return this.sendl(ws, "enterroomfailed");
       if (!room.config || (room.config.gameStarted && (!room.config.observe || !room.config.observeReady))) return this.sendl(ws, "enterroomfailed");
-      this.setMeta(ws, { owner: room.ownerId });
+      // 同一浏览器(onlineKey)在这个房间里的旧连接:切后台 / 断网后重进时旧的那条还没被心跳清掉,会被数成两个人。先按断开处理掉
+      if (m.onlineKey) {
+        for (const other of this.sockets()) {
+          if (other === ws) continue;
+          const om = this.meta(other);
+          if (om.onlineKey === m.onlineKey && om.room === key && om.owner === room.ownerId) await this.onClose(other);
+        }
+      }
+      this.setMeta(ws, { room: key, status: null, owner: room.ownerId });
       this.sendl(owner, "onconnection", m.wsid);
       await this.updateRooms();
     },
