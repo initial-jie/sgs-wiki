@@ -513,6 +513,16 @@ lib.sgsFriends = Object.assign(lib.sgsFriends || {}, { openProfile, openAvatarPi
 		game.saveConfig("sgs-friends_houserule_playpackconfig", DISPLAY_VERSION);
 		console.log("[sgs-friends] 已打开历史记录栏(居中) v" + DISPLAY_VERSION);
 	}
+	// v4(2026-11-28,用户:自动托管取消掉):触屏「上划 = 切换托管」是无名杀的默认手势,手机上很容易误触 → 改成关闭。
+	// 只动还停在默认值的设备;想要这个手势的人在 选项→操作→上划操作 里自己改回去。
+	const GESTURE_VERSION = 4;
+	if ((lib.config["sgs-friends_houserule_playpackconfig"] || 0) < GESTURE_VERSION) {
+		for (const key of ["swipe_up", "swipe_down", "swipe_left", "swipe_right"]) {
+			if (lib.config[key] === "auto") game.saveConfig(key, "off");
+		}
+		game.saveConfig("sgs-friends_houserule_playpackconfig", GESTURE_VERSION);
+		console.log("[sgs-friends] 已关闭手势切换托管 v" + GESTURE_VERSION);
+	}
 }
 
 // 启动:已有昵称的老玩家也按名字对齐 key、拉一次资料(别的设备上改过头像会同步过来)

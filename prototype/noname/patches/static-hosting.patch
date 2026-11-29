@@ -3954,7 +3954,7 @@ index 34e2315a3..c66159738 100644
  		ui.arena.classList.add("selecting");
  		if (event.filterTarget && (!event.filterCard || !event.position || (typeof event.position == "string" && !event.position.includes("e")))) {
 diff --git a/apps/core/noname/game/index.js b/apps/core/noname/game/index.js
-index 7335b5c7f..bafba2fa8 100644
+index 7335b5c7f..31a1946ba 100644
 --- a/apps/core/noname/game/index.js
 +++ b/apps/core/noname/game/index.js
 @@ -1869,7 +1869,21 @@ export class Game {
@@ -3980,19 +3980,30 @@ index 7335b5c7f..bafba2fa8 100644
  	}
  	closeMenu() {
  		if (ui.menuContainer && !ui.menuContainer.classList.contains("hidden")) {
-@@ -2033,8 +2047,20 @@ export class Game {
+@@ -2033,8 +2047,31 @@ export class Game {
  				num = get.config("choose_timeout");
  			}
  			game.countDown(parseInt(num), () => {
 -				ui.click.auto();
-+				// 【私用补丁】(用户 2026-11-23:ban 掉自动托管)倒计时到点只让电脑代选这一次,随后自动退出托管;
-+				// 原来会一直托管到玩家自己点「托管」取消。手动点「托管」按钮不受影响。
-+				const wasAuto = !!_status.auto;
-+				if (!wasAuto) {
-+					ui.click.auto();
-+				}
++				// 【私用补丁】(用户 2026-11-23 / 11-28:取消自动托管)倒计时到点不再让电脑替你打:
++				// 能取消的(出牌阶段 / 询问响应 / 是否发动技能)一律按「取消」处理 = 结束出牌、不响应、不发动;
++				// 没有取消可选的强制选择(弃牌、选将、必须选目标等)才让电脑代选这一次,选完立刻退出托管。
++				// 原版是到点就进入持续托管,直到玩家自己点掉。手动点「托管」按钮不受影响。
  				ui.timer.hide();
-+				if (!wasAuto && _status.auto) {
++				if (_status.auto) {
++					return;
++				}
++				const evt = _status.event;
++				const canCancel = _status.paused && _status.imchoosing && evt && (evt.endButton || (ui.confirm && typeof ui.confirm.str == "string" && ui.confirm.str.includes("c")));
++				if (canCancel) {
++					if (evt.skill && !evt.norestore) {
++						ui.click.cancel(); // 先退出选了一半的技能
++					}
++					ui.click.cancel();
++					return;
++				}
++				ui.click.auto();
++				if (_status.auto) {
 +					setTimeout(() => {
 +						if (_status.auto) {
 +							ui.click.auto();
@@ -4002,7 +4013,7 @@ index 7335b5c7f..bafba2fa8 100644
  			});
  			if (!game.online && game.me) {
  				if (_status.event.getParent().skillHidden) {
-@@ -7196,16 +7222,59 @@ ${e instanceof Error ? e.stack : String(e)}`);
+@@ -7196,16 +7233,59 @@ ${e instanceof Error ? e.stack : String(e)}`);
  		}
  		if (!ui.restart) {
  			if (game.onlineroom && typeof game.roomId == "string") {
@@ -4063,7 +4074,7 @@ index 7335b5c7f..bafba2fa8 100644
  			} else {
  				ui.restart = ui.create.control("restart", game.reload);
  			}
-@@ -7376,6 +7445,7 @@ ${e instanceof Error ? e.stack : String(e)}`);
+@@ -7376,6 +7456,7 @@ ${e instanceof Error ? e.stack : String(e)}`);
  		});
  
  		game.Check.skill(event);
@@ -4205,7 +4216,7 @@ index 10da4f224..0864b5678 100644
   * @implements { FileSystemAdapter }
   */
 diff --git a/apps/core/noname/init/index.ts b/apps/core/noname/init/index.ts
-index 2aacae291..45f4c6a9d 100644
+index 2aacae291..14c0c4bd2 100644
 --- a/apps/core/noname/init/index.ts
 +++ b/apps/core/noname/init/index.ts
 @@ -84,6 +84,11 @@ export async function boot() {
@@ -4229,6 +4240,19 @@ index 2aacae291..45f4c6a9d 100644
  	toLoad.addArray(extensions);
  
  	if (autoImport) {
+@@ -1002,11 +1009,8 @@ function setWindowListener() {
+ 				} else {
+ 					ui.click.pause();
+ 				}
+-			} else if (e.key.toLowerCase() === "a") {
+-				if (typeof ui.auto != "undefined") {
+-					ui.auto.click();
+-				}
+ 			} else if (e.key.toLowerCase() === "w") {
++				// 【私用补丁】去掉「按 A 键切换托管」:联机时很容易误触(打字、切窗口)
+ 				if (typeof ui.wuxie != "undefined" && ui.wuxie.style.display != "none") {
+ 					ui.wuxie.classList.toggle("glow");
+ 				} else if (typeof ui.tempnowuxie != "undefined") {
 diff --git a/apps/core/noname/init/polyfill.ts b/apps/core/noname/init/polyfill.ts
 index dc294b901..6e894463e 100644
 --- a/apps/core/noname/init/polyfill.ts
@@ -4360,7 +4384,7 @@ index 72c08b2d5..2b0c86e1a 100644
  			// setTimeout(function(){
  			// 	node.delete();
 diff --git a/apps/core/noname/library/index.js b/apps/core/noname/library/index.js
-index 08f9718b5..2a10279e1 100644
+index 08f9718b5..006e97bad 100644
 --- a/apps/core/noname/library/index.js
 +++ b/apps/core/noname/library/index.js
 @@ -34,7 +34,7 @@ export class Library {
@@ -4390,7 +4414,17 @@ index 08f9718b5..2a10279e1 100644
  					unfrequent: true,
  					intro: "自己使用的单目标普通锦囊即将生效时，不询问无懈",
  				},
-@@ -4814,7 +4814,7 @@ export class Library {
+@@ -1177,7 +1177,8 @@ export class Library {
+ 				swipe_up: {
+ 					name: "上划操作",
+ 					intro: "向上滑动时执行的操作",
+-					init: "auto",
++					// 【私用补丁】默认不再是「切换托管」(手机上一划就进托管,误触太多);老设备由 sgs-friends 扩展迁移一次
++					init: "off",
+ 					unfrequent: true,
+ 					item: {
+ 						system: "显示按钮",
+@@ -4814,7 +4815,7 @@ export class Library {
  				show_wuxie: {
  					name: "显示无懈按钮",
  					intro: "在右上角显示不询问无懈",
@@ -4399,7 +4433,7 @@ index 08f9718b5..2a10279e1 100644
  					unfrequent: true,
  					onclick(bool) {
  						game.saveConfig("show_wuxie", bool);
-@@ -5700,6 +5700,10 @@ export class Library {
+@@ -5700,6 +5701,10 @@ export class Library {
  						zhong: "明忠",
  						stratagem: "谋攻",
  						purple: "3v3v2",
@@ -4410,7 +4444,7 @@ index 08f9718b5..2a10279e1 100644
  					},
  					restart: true,
  					frequent: true,
-@@ -5716,7 +5720,7 @@ export class Library {
+@@ -5716,7 +5721,7 @@ export class Library {
  				},
  				connect_choice_zhu: {
  					name: "主公候选武将数",
@@ -4419,7 +4453,7 @@ index 08f9718b5..2a10279e1 100644
  					input: true,
  					restart: true,
  					onblur(e) {
-@@ -5764,7 +5768,7 @@ export class Library {
+@@ -5764,7 +5769,7 @@ export class Library {
  				},
  				connect_choice_zhong: {
  					name: "忠臣候选武将数",
@@ -4428,7 +4462,7 @@ index 08f9718b5..2a10279e1 100644
  					input: true,
  					restart: true,
  					onblur(e) {
-@@ -5787,7 +5791,7 @@ export class Library {
+@@ -5787,7 +5792,7 @@ export class Library {
  				},
  				connect_choice_fan: {
  					name: "反贼候选武将数",
@@ -4437,7 +4471,7 @@ index 08f9718b5..2a10279e1 100644
  					input: true,
  					restart: true,
  					onblur(e) {
-@@ -5804,7 +5808,7 @@ export class Library {
+@@ -5804,7 +5809,7 @@ export class Library {
  				},
  				connect_choice_nei: {
  					name: "内奸候选武将数",
@@ -4446,7 +4480,7 @@ index 08f9718b5..2a10279e1 100644
  					input: true,
  					restart: true,
  					onblur(e) {
-@@ -5839,7 +5843,7 @@ export class Library {
+@@ -5839,7 +5844,7 @@ export class Library {
  				},
  				connect_choice_commoner: {
  					name: "平民候选武将数",
@@ -4455,7 +4489,7 @@ index 08f9718b5..2a10279e1 100644
  					input: true,
  					restart: true,
  					onblur(e) {
-@@ -5866,6 +5870,36 @@ export class Library {
+@@ -5866,6 +5871,36 @@ export class Library {
  					frequent: true,
  					restart: true,
  				},
@@ -4492,7 +4526,7 @@ index 08f9718b5..2a10279e1 100644
  				connect_special_identity: {
  					name: "特殊身份",
  					init: false,
-@@ -6073,6 +6107,10 @@ export class Library {
+@@ -6073,6 +6108,10 @@ export class Library {
  						zhong: "明忠",
  						stratagem: "谋攻",
  						purple: "3v3v2",
@@ -4503,7 +4537,7 @@ index 08f9718b5..2a10279e1 100644
  					},
  					restart: true,
  					frequent: true,
-@@ -6379,7 +6417,7 @@ export class Library {
+@@ -6379,7 +6418,7 @@ export class Library {
  				},
  				choice_zhu: {
  					name: "主公候选武将数",
@@ -4512,7 +4546,7 @@ index 08f9718b5..2a10279e1 100644
  					input: true,
  					restart: true,
  					onblur(e) {
-@@ -6427,7 +6465,7 @@ export class Library {
+@@ -6427,7 +6466,7 @@ export class Library {
  				},
  				choice_zhong: {
  					name: "忠臣候选武将数",
@@ -4521,7 +4555,7 @@ index 08f9718b5..2a10279e1 100644
  					input: true,
  					restart: true,
  					onblur(e) {
-@@ -6444,7 +6482,7 @@ export class Library {
+@@ -6444,7 +6483,7 @@ export class Library {
  				},
  				choice_nei: {
  					name: "内奸候选武将数",
@@ -4530,7 +4564,7 @@ index 08f9718b5..2a10279e1 100644
  					input: true,
  					restart: true,
  					onblur(e) {
-@@ -6461,7 +6499,7 @@ export class Library {
+@@ -6461,7 +6500,7 @@ export class Library {
  				},
  				choice_fan: {
  					name: "反贼候选武将数",
@@ -4539,7 +4573,7 @@ index 08f9718b5..2a10279e1 100644
  					input: true,
  					restart: true,
  					onblur(e) {
-@@ -6485,7 +6523,7 @@ export class Library {
+@@ -6485,7 +6524,7 @@ export class Library {
  				},
  				choice_commoner: {
  					name: "平民候选武将数",
@@ -4548,7 +4582,7 @@ index 08f9718b5..2a10279e1 100644
  					input: true,
  					restart: true,
  					onblur(e) {
-@@ -7491,7 +7529,7 @@ export class Library {
+@@ -7491,7 +7530,7 @@ export class Library {
  				},
  				read_clipboard: {
  					name: "读取邀请链接",
