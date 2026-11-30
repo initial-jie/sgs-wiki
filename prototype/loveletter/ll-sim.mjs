@@ -197,6 +197,30 @@ check("分队表 6→3×2 / 8→4×2 / 9→3×3,3 枚胜", TEAM.players[6].teams
   check("切回个人赛:队号不再分配,版本保留 2019,9 人超上限", act(1, { op: "newGame" }).ok && act(1, { op: "setConfig", config: { mode: "ffa" } }).ok && room.config.edition === "v2019" && V(1).check.error === "PLAYER_COUNT");
 }
 
+console.log("\n=== 记忆规则:局中日志 / 弃牌只留最后一张 / 操作提示(2026-11-30 朋友反馈)===");
+{
+  const { room, act, V } = mk(4, 11);
+  act(1, { op: "startGame" });
+  layout(room, ["guard", "priest", "baron", "handmaid"], ["prince", "king", "countess", "guard", "princess", "spy"], 1, "guard");
+  room.seats[2].discards = ["spy", "handmaid"]; room.seats[3].discards = [];
+  const before = room.log.length, markBefore = room.roundLogMark;
+  check("开轮后 lastAction 为空;局中视图只公开往轮日志(本轮一条都看不到)", V(2).lastAction === null && V(2).log.length === room.log.length - room.log.length + V(2).log.length && V(2).log.every((l) => !l.includes("打出")) && V(2).log.length === markBefore);
+  check("局中只给最后一张弃牌:2 号两张弃牌只见 侍女,discards 字段不下发(自己的也一样)", V(1).seats[2].discards === undefined && V(1).seats[2].lastDiscard === "handmaid" && V(2).seats[2].discards === undefined && V(2).seats[2].lastDiscard === "handmaid" && V(1).seats[3].lastDiscard === null);
+  act(1, { op: "play", seatNo: 1, card: "guard", target: 2, guess: "priest" }); // 猜中 → 2 号出局
+  const a = V(3).lastAction;
+  check("出牌后 lastAction:seq=1、座位 1、文字含猜牌与出局两条", a && a.seq === 1 && a.seatNo === 1 && a.round === room.round && a.lines.length === 2 && a.lines[0].includes("侍卫") && a.lines[0].includes("猜中") && a.lines[1].includes("2号 出局"));
+  room.seats[3].hand = ["priest", "baron"]; // 2 号出局后轮到 3 号;换成神父看 1 号
+  check("lastAction 不含私密信息(神父/男爵看到的牌不进去)", (() => { const r = act(3, { op: "play", seatNo: 3, card: "priest", target: 1 }); const b = V(2).lastAction; return r.ok && b.seq === 2 && b.seatNo === 3 && b.lines.join().includes("偷看") && !b.lines.join().includes("「") && V(3).seats[3].notes[0].text.includes("「"); })());
+  check("本轮日志仍对所有人隐藏;服务端 log 完整", V(3).log.length === markBefore && room.log.length > before + 2 && room.log[0].includes("神父"));
+  room.deck = []; room.seats[3].hand = ["princess", "prince"]; room.seats[4].hand = ["guard"]; room.seats[3].discards = ["prince"]; room.turn = 3; room.sub = "play";
+  act(3, { op: "play", seatNo: 3, card: "prince", target: 4 }); // 4 号弃侍卫抽盖牌;牌堆空 → 轮末
+  check("轮末:日志全部公开、完整弃牌堆下发、lastAction 仍是最后那次操作", room.phase === "roundEnd" && V(2).log.length === room.log.length && V(2).log[0].includes("轮结束") && Array.isArray(V(2).seats[3].discards) && V(2).seats[3].discards.join() === "prince,prince" && V(2).lastAction.seatNo === 3);
+  act(1, { op: "nextRound" });
+  check("下一轮开始:lastAction 清空、上一轮日志成为可见的往轮记录", V(2).lastAction === null && V(2).log.length === room.log.length && V(2).log.some((l) => l.includes("第 1 轮结束")) && V(2).log[0].includes("第 2 轮开始"));
+  const back = LoveLetterCore.hydrate(JSON.parse(JSON.stringify(room.serialize())));
+  check("roundLogMark / actionSeq 随房间序列化", back.roundLogMark === room.roundLogMark && back.actionSeq === 3 && back.lastAction === null);
+}
+
 console.log("\n=== 持久化 ===");
 {
   const { room, act } = mk(4, 7);

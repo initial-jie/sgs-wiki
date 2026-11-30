@@ -4,7 +4,9 @@
 // 保密模型(按设备持有的座位过滤,见 _seatView/_roomView):
 //   - 手牌 hand 仅本人可见(他人只见张数 handCount);轮次结束(roundEnd/over)全公开。
 //   - 私密笔记 notes(神父偷看到的、男爵比牌看到的)仅本人可见,整局不公开。
-//   - 弃牌堆 discards(按打出顺序)/ 受保护 protected / 出局 out / 标记 tokens / 当前回合 turn / 牌堆张数 deckCount / 2 人局翻开的 3 张 faceUp 公开。
+//   - 弃牌堆:局中只公开每人"最后一张弃牌" lastDiscard(考验记忆,2026-11-30 朋友反馈);本轮结束(roundEnd/over)才给完整 discards。
+//   - 日志 log:局中只给往轮的记录,本轮的在结束后公开;每次出牌/大臣选牌后生成 lastAction{seq,round,seatNo,lines} 供客户端弹 5 秒提示。
+//   - 受保护 protected / 出局 out / 标记 tokens / 当前回合 turn / 牌堆张数 deckCount / 2 人局翻开的 3 张 faceUp 公开。
 //   - 开局移出的那张 removed 不公开(王子在牌堆空时抽它才进手牌)。
 // 没有定时器:全部事件驱动。
 //
@@ -58,9 +60,19 @@ export class LoveLetterCore extends RoomBase {
     this.history = [];       // 每轮结算摘要
     this.result = null;      // 终局 {winners,need}
     this.log = [];
+    this.roundLogMark = 0;   // 本轮开始时 log 的长度:局中只公开最早的这么多条(往轮记录)
+    this.actionSeq = 0;      // 最近一次操作的序号(客户端据此判断"新操作"弹窗)
+    this.lastAction = null;  // {seq, round, seatNo, lines:[公开文字…]}
+    this._actBuf = null;     // 一次操作期间收集的日志(瞬时,不序列化)
     for (const s of Object.values(this.seats)) { this._clearRoundSeat(s); s.tokens = 0; s.team = null; }
   }
-  _log(msg) { this.log.unshift(msg); if (this.log.length > 300) this.log.pop(); }
+  _log(msg) {
+    this.log.unshift(msg);
+    if (this._actBuf) this._actBuf.push(msg);
+    if (this.log.length > 300) { this.log.pop(); if (this.roundLogMark > 0) this.roundLogMark--; } // 掉的是最老的一条(往轮的)
+  }
+  _beginAction() { this._actBuf = []; }
+  _finishAction(n) { this.lastAction = { seq: ++this.actionSeq, round: this.round, seatNo: n, lines: this._actBuf || [] }; this._actBuf = null; }
 
   addSeat(id) { if (this.phase !== "setup") return { error: "NOT_SETUP" }; return super.addSeat(id); }
   removeSeat(id) { if (this.phase !== "setup") return { error: "NOT_SETUP" }; return super.removeSeat(id); }
@@ -122,7 +134,7 @@ export class LoveLetterCore extends RoomBase {
     if (this.phase !== "setup") return { error: "NOT_SETUP" };
     const chk = this.check(); if (chk.error) return chk;
     for (const s of Object.values(this.seats)) { this._clearRoundSeat(s); s.tokens = 0; s.team = null; }
-    this.round = 0; this.history = []; this.result = null; this.roundResult = null;
+    this.round = 0; this.history = []; this.result = null; this.roundResult = null; this.lastAction = null;
     const seats = this.seatNos();
     this.starter = seats[Math.floor(this.rng() * seats.length)];
     if (this.isTeam()) { // 落座后随机分队:洗乱座位按队伍人数切块
@@ -149,6 +161,7 @@ export class LoveLetterCore extends RoomBase {
     this.phase = "play"; this.sub = "play";
     this.turn = this.starter;
     this._log(`第 ${this.round} 轮开始:每人 1 张手牌,盖掉 1 张${N === 2 ? `,翻开 ${this.faceUp.map(cn).join("/")}` : ""};${this.turn}号 先手`);
+    this.roundLogMark = this.log.length; this.lastAction = null; // 从这里起的记录本轮结束前不公开
     this._beginTurn();
   }
   _beginTurn() {
@@ -182,7 +195,8 @@ export class LoveLetterCore extends RoomBase {
       guess = msg.guess;
       if (!guess || !CARD_BY_KEY[guess] || guess === "guard" || !this.edition().deck[guess]) return { error: "BAD_GUESS" };
     }
-    // 出牌:从手牌到弃牌堆
+    // 出牌:从手牌到弃牌堆;本次操作的公开记录同时收进 lastAction
+    this._beginAction();
     s.hand.splice(s.hand.indexOf(card), 1);
     s.discards.push(card);
     const who = `${n}号`;
@@ -234,6 +248,7 @@ export class LoveLetterCore extends RoomBase {
         for (let i = 0; i < k; i++) s.hand.push(this.deck.shift());
         this.sub = "chancellor";
         this._log(`${who} 打出 大臣,抽 ${k} 张后从 ${s.hand.length} 张里留一张`);
+        this._finishAction(n);
         return { ok: true }; // 等他选留哪张
       }
       case "countess": this._log(`${who} 打出 伯爵夫人`); break;
@@ -241,6 +256,7 @@ export class LoveLetterCore extends RoomBase {
       case "princess": this._log(`${who} 打出 公主!`); this._eliminate(n, "弃掉了公主"); break;
       default: this._log(`${who} 打出 ${cn(card)}`);
     }
+    this._finishAction(n);
     this._endTurn();
     return { ok: true };
   }
@@ -255,7 +271,9 @@ export class LoveLetterCore extends RoomBase {
     if (bottom.length !== rest.length || rest.slice().sort().join() !== bottom.slice().sort().join()) return { error: "BAD_BOTTOM" };
     s.hand = [keep];
     for (const c of bottom) this.deck.push(c); // bottom[0] 先放(更靠上),bottom[last] 在最底
+    this._beginAction();
     this._log(`${n}号 留下一张,${bottom.length} 张放回牌堆底`);
+    this._finishAction(n);
     this._endTurn();
     return { ok: true };
   }
@@ -319,7 +337,9 @@ export class LoveLetterCore extends RoomBase {
   // ───────── 视图 ─────────
   _seatView(s, holds) {
     const mine = holds.has(s.seatNo), revealed = this.phase === "roundEnd" || this.phase === "over";
-    const v = { seatNo: s.seatNo, holderDevices: s.holderDevices, discards: s.discards, out: s.out, protected: s.protected, tokens: s.tokens, handCount: s.hand.length, isTurn: this.turn === s.seatNo };
+    const v = { seatNo: s.seatNo, holderDevices: s.holderDevices, out: s.out, protected: s.protected, tokens: s.tokens, handCount: s.hand.length, isTurn: this.turn === s.seatNo,
+      lastDiscard: s.discards.length ? s.discards[s.discards.length - 1] : null }; // 局中只给最后一张弃牌(自己的也一样)
+    if (revealed) v.discards = s.discards.slice();
     if (mine || revealed) v.hand = s.hand.slice();
     // 队号:本队(我持有的任一座位同队)可见;终局公开
     if (s.team != null && (this.phase === "over" || [...holds].some((h) => this.seats[h] && this.seats[h].team === s.team))) v.team = s.team;
@@ -330,15 +350,16 @@ export class LoveLetterCore extends RoomBase {
     return clone({ phase: this.phase, sub: this.sub, round: this.round, turn: this.turn, starter: this.starter, config: this.config, need: this.need(), check: this.check(),
       teamTable: this.isTeam() ? TEAM.players[this.seatNos().length] || null : null,
       deckCount: this.deck.length, removedTaken: this.removed == null && this.phase === "play", faceUp: this.faceUp, targets: this.targets(),
-      roundResult: this.roundResult, history: this.history, result: this.result, log: this.log });
+      roundResult: this.roundResult, history: this.history, result: this.result, lastAction: this.lastAction,
+      log: this.phase === "play" ? this.log.slice(this.log.length - this.roundLogMark) : this.log }); // 局中只公开往轮记录
   }
   _serializeExtra() {
     return { config: this.config, phase: this.phase, sub: this.sub, round: this.round, turn: this.turn, starter: this.starter, deck: this.deck, removed: this.removed, faceUp: this.faceUp,
-      roundResult: this.roundResult, history: this.history, result: this.result, log: this.log };
+      roundResult: this.roundResult, history: this.history, result: this.result, log: this.log, roundLogMark: this.roundLogMark, actionSeq: this.actionSeq, lastAction: this.lastAction };
   }
   _hydrateExtra(d) {
     this.config = { ...defaultConfig(), ...(d.config || {}) };
-    for (const k of ["phase", "sub", "round", "turn", "starter", "deck", "removed", "faceUp", "roundResult", "history", "result", "log"]) if (d[k] !== undefined) this[k] = d[k];
+    for (const k of ["phase", "sub", "round", "turn", "starter", "deck", "removed", "faceUp", "roundResult", "history", "result", "log", "roundLogMark", "actionSeq", "lastAction"]) if (d[k] !== undefined) this[k] = d[k];
     for (const s of Object.values(this.seats)) for (const [k, v] of Object.entries(this._newSeat(s.seatNo))) if (s[k] === undefined) s[k] = v;
   }
 }

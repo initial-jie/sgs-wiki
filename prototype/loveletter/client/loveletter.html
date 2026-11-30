@@ -45,6 +45,14 @@ body.disconnected #connbar{display:flex}
 body.disconnected #app{opacity:.5;pointer-events:none;filter:grayscale(.35)}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);background:#3a2a2c;color:#fff;padding:9px 16px;border-radius:6px;font-size:13px;opacity:0;transition:.25s;pointer-events:none;z-index:10000;max-width:90vw}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+/* 操作弹窗:每次有人出牌后全员弹出,5 秒自动关(可手动关);记牌靠它 */
+.actpop{position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:9000;width:min(92vw,460px);background:var(--bg2);border:1px solid var(--line);border-left:5px solid var(--rose);border-radius:10px;box-shadow:0 10px 30px rgba(40,15,25,.35);padding:10px 12px 8px;font-size:14px;animation:popin .2s ease-out}
+@keyframes popin{from{opacity:0;transform:translateX(-50%) translateY(-12px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}
+.actpop .ti{font-weight:800;color:var(--rose-deep);display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.actpop .ti .x{margin-left:auto;font-size:22px;line-height:1;color:var(--fg-soft);cursor:pointer;padding:0 6px}
+.actpop .ln{padding:2px 0;line-height:1.45}
+.actpop .bar{height:3px;background:var(--rose);border-radius:2px;margin-top:8px;animation:actbar 5s linear forwards}
+@keyframes actbar{from{width:100%}to{width:0}}
 .topbar{display:flex;gap:6px;justify-content:center;align-items:center;flex-wrap:wrap;margin-bottom:8px}
 .topbar .who{font-size:12px;color:var(--fg-soft)}
 .tabs{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap}
@@ -154,6 +162,7 @@ footer{text-align:center;font-size:11px;color:var(--fg-soft);margin-top:18px;let
 <div id="app"></div>
 <div id="modal"></div>
 <div class="toast" id="toast"></div>
+<div id="actpop"></div><!-- 操作弹窗(在 #app 之外,render 不会清掉它) -->
 
 <script src="/common/room-client.js"></script><!-- 公共房间客户端(连接/重连/改名/toast);见 prototype/common/client/ -->
 <script>
@@ -171,10 +180,10 @@ const RC=RoomClient.create({
   errorText:{NOT_SETUP:"对局已开始,不能改设置/座位",BAD_CONFIG:"配置不合法",PLAYER_COUNT:"人数不在该版本支持范围内",NOT_PLAY:"现在不能出牌",NOT_YOUR_TURN:"还没轮到这个座位",
     NOT_IN_HAND:"这张牌不在手里",COUNTESS_FORCED:"手里有国王/王子时必须打出伯爵夫人",BAD_TARGET:"目标不合法(出局或受侍女保护)",BAD_GUESS:"侍卫不能猜侍卫,且只能猜本版本有的牌",
     NOT_CHANCELLOR:"现在不是大臣选牌阶段",BAD_BOTTOM:"放回牌堆底的必须是其余两张",NOT_ROUND_END:"本轮还没结束",TEAM_COUNT:"组队赛只支持 6 / 8 / 9 人"},
-  beforeConnect(){ state=null; closeModal(); resetPick(); },
+  beforeConnect(){ state=null; closeModal(); closePop(); resetPick(); },
   onState(m){ const prev=state; state=m; afterState(prev); autoSeat(); render(); },
   onMessage(){},
-  onClosed(){ state=null; closeModal(); render(); },
+  onClosed(){ state=null; closeModal(); closePop(); render(); },
   onRenamed(){ render(); },
 });
 function act(op,extra){ return RC.send(Object.assign({type:"action",op},extra||{})); }
@@ -207,7 +216,20 @@ const backHtml=(mini,n)=>`<div class="cd back${mini?" mini":""}"${n!=null?` data
 function curActSeat(){ const ms=mySeats(); if(!ms.length) return null; if(actSeat==null||!ms.includes(actSeat)) actSeat=ms[0]; return actSeat; }
 function afterState(prev){
   if(prev&&(prev.phase!==state.phase||prev.turn!==state.turn||prev.sub!==state.sub||prev.round!==state.round)) resetPick();
+  // 有人操作完 → 全员弹 5 秒提示(刚连上/重连时拿到的旧操作不弹)
+  const a=state.lastAction;
+  if(prev&&a&&(!prev.lastAction||prev.lastAction.seq!==a.seq)) showActionPop(a);
+  if(state.phase==="setup") closePop();
 }
+/* ============ 操作弹窗 ============ */
+let popTimer=null;
+function showActionPop(a){
+  clearTimeout(popTimer);
+  const who=state.seats[a.seatNo], mine=state.youHold.includes(a.seatNo);
+  $("#actpop").innerHTML=`<div class="actpop"><div class="ti">${a.seatNo}号 ${esc(who?nameOf(who):"")}${mine?"(你)":""} 的操作<span class="x" data-a="closePop" title="关闭">×</span></div>${(a.lines||[]).map(l=>`<div class="ln">${esc(l)}</div>`).join("")}<div class="bar"></div><div class="hint" style="margin:4px 0 0">5 秒后自动关闭 · 记住它,日志要等本轮结束才公开</div></div>`;
+  popTimer=setTimeout(closePop,5000);
+}
+function closePop(){ clearTimeout(popTimer); popTimer=null; const el=$("#actpop"); if(el) el.innerHTML=""; }
 // 一机多座:自动切到"该行动"的座位
 function autoSeat(){
   const ms=mySeats(); if(ms.length<2) return;
@@ -361,12 +383,13 @@ function viewChancellor(s){
 }
 function viewPlayers(){
   const revealed=state.phase==="roundEnd"||state.phase==="over";
-  let h=`<div class="card"><h2>牌桌 <span class="tag">弃牌堆按打出顺序</span></h2>`;
+  let h=`<div class="card"><h2>牌桌 <span class="tag">${revealed?"本轮已结束:弃牌堆按打出顺序全公开":"只看得到每人最后一张弃牌,其余靠记"}</span></h2>`;
   for(const s of seatsArr()){
     const mine=state.youHold.includes(s.seatNo);
     h+=`<div class="pl${s.isTurn?" turn":""}${mine?" mine":""}${s.out?" out":""}"><div class="grow"><div class="ph"><span class="no">${s.seatNo}</span><span class="nm">${esc(nameOf(s))||"空位"}</span>
       ${s.team!=null?`<span class="bd team">${state.phase==="over"?`第 ${s.team} 队`:mine?`第 ${s.team} 队`:"🤝 队友"}</span>`:""}${s.isTurn&&state.phase==="play"?`<span class="bd on">▶ 出牌中</span>`:""}${s.protected?`<span class="bd prot">🧺 保护中</span>`:""}${s.out?`<span class="bd out">✖ 出局</span>`:""}${state.starter===s.seatNo&&state.phase!=="over"?`<span class="bd">先手</span>`:""}<span class="hearts">${hearts(s.tokens,state.need)}</span></div>
-      <div class="lb">弃牌 ${s.discards.length?"(合计 "+s.discards.reduce((a,k)=>a+(+rank(k)||0),0)+")":""}</div><div class="strip">${s.discards.length?s.discards.map(k=>cardHtml(k,{mini:true})).join(""):`<span class="hint" style="margin:0">—</span>`}</div></div>
+      ${revealed&&s.discards?`<div class="lb">弃牌 ${s.discards.length?"(合计 "+s.discards.reduce((a,k)=>a+(+rank(k)||0),0)+")":""}</div><div class="strip">${s.discards.length?s.discards.map(k=>cardHtml(k,{mini:true})).join(""):`<span class="hint" style="margin:0">—</span>`}</div>`
+        :`<div class="lb">最后一张弃牌</div><div class="strip">${s.lastDiscard?cardHtml(s.lastDiscard,{mini:true}):`<span class="hint" style="margin:0">—</span>`}</div>`}</div>
       <div class="hd">${s.hand&&(mine||revealed)?s.hand.map(k=>cardHtml(k,{})).join(""):Array.from({length:s.handCount}).map(()=>backHtml(false)).join("")}</div></div>`;
   }
   return h+`</div>`;
@@ -389,7 +412,10 @@ function viewRoundEnd(){
   h+=`</table><div class="row" style="margin-top:10px">${over?`<button class="primary grow" data-a="newGame" style="padding:12px;font-size:15px">再来一局</button>`:`<button class="primary grow" data-a="nextRound" style="padding:12px;font-size:15px">下一轮(${state.starter}号 先手)</button>`}</div></div>`;
   return h;
 }
-function viewLog(){ return `<div class="card"><details><summary>📜 日志(公开)</summary><div class="log">${(state.log||[]).map(l=>`<div>${esc(l)}</div>`).join("")}</div></details></div>`; }
+function viewLog(){
+  const hidden=state.phase==="play";
+  return `<div class="card"><details><summary>📜 日志${hidden?"(本轮的记录等分出胜负后公开)":"(公开)"}</summary>${hidden?`<div class="hint">考验记忆:本轮谁出了什么只在操作时弹窗提示一次,结束后才能翻看;下面是之前几轮的。</div>`:""}<div class="log">${(state.log||[]).map(l=>`<div>${esc(l)}</div>`).join("")||`<div class="hint" style="margin:0">暂无</div>`}</div></details></div>`;
+}
 
 /* ============ 交互 ============ */
 document.addEventListener("click",e=>{
@@ -397,6 +423,7 @@ document.addEventListener("click",e=>{
   const a=b.dataset.a, sn=+b.dataset.s;
   switch(a){
     case "close": closeModal(); break;
+    case "closePop": closePop(); break;
     case "closeMask": if(e.target===b) closeModal(); break;
     case "rename": RC.promptRename(); break;
     case "codex": openCodex(); break;
