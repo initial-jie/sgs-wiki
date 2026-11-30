@@ -2444,7 +2444,7 @@ index 943d3f929..80fd87bf6 100644
  				const read = text => {
  					if (connectionStarted) {
 diff --git a/apps/core/mode/identity.js b/apps/core/mode/identity.js
-index 67fb1b58b..45985d5ab 100644
+index 67fb1b58b..2ea16b570 100644
 --- a/apps/core/mode/identity.js
 +++ b/apps/core/mode/identity.js
 @@ -3,6 +3,594 @@ import html from "dedent";
@@ -3228,15 +3228,37 @@ index 67fb1b58b..45985d5ab 100644
 +				if (player.storage.wujian_revealed) {
 +					return;
 +				}
-+				return {
-+					wujian_wei: "卫",
-+					wujian_gui: "鬼",
-+					cai: "猜",
-+				};
++				// 无间道的「未标记」就是牌背(龙 / 虎,全场公开),不是「猜」:取消标记要回到牌背
++				return Object.assign(
++					{ wujian_wei: "卫", wujian_gui: "鬼" },
++					typeof player.identity === "string" && player.identity[0] === "t" ? { wujian_hu: "虎" } : { wujian_long: "龙" }
++				);
  			} else {
  				if (get.config("enable_commoner")) {
  					return {
-@@ -678,10 +1387,10 @@ export default {
+@@ -668,6 +1377,21 @@ export default {
+ 				}
+ 			}
+ 		},
++		/**
++		 * 【私用补丁】自己给别人打的身份标记用什么配色(默认 = 标记键本身)。
++		 * 无间道:配色表示阵营。牌背龙 = 红、虎 = 蓝;内鬼的真实阵营与牌背相反,所以标「鬼」时翻成另一色,标「卫」/ 取消时是牌背色
++		 *
++		 * @param {Player} player
++		 * @param {string} key
++		 * @returns {string}
++		 */
++		getIdentityMarkColor(player, key) {
++			if (_status.mode === "wujian" && typeof player.identity === "string") {
++				const dragon = player.identity[0] === "l";
++				return (key === "wujian_gui" ? !dragon : dragon) ? "lcamp" : "tcamp";
++			}
++			return key;
++		},
+ 		/**
+ 		 * 将`game.getIdentityList`返回对象的身份名变完整
+ 		 *
+@@ -678,10 +1402,10 @@ export default {
  			for (var i in list) {
  				switch (i) {
  					case "fan":
@@ -3249,7 +3271,7 @@ index 67fb1b58b..45985d5ab 100644
  						break;
  					case "nei":
  						list[i] = "内奸";
-@@ -689,6 +1398,27 @@ export default {
+@@ -689,6 +1413,27 @@ export default {
  					case "commoner":
  						list[i] = "平民";
  						break;
@@ -3277,7 +3299,20 @@ index 67fb1b58b..45985d5ab 100644
  					case "zhu":
  						list[i] = "主公";
  						break;
-@@ -741,6 +1471,18 @@ export default {
+@@ -702,6 +1447,12 @@ export default {
+ 					case "cai2":
+ 						list[i] = "未知";
+ 						break;
++					case "wujian_long":
++						list[i] = "龙（取消）";
++						break;
++					case "wujian_hu":
++						list[i] = "虎（取消）";
++						break;
+ 					case "rZhong":
+ 					case "bZhong":
+ 						list[i] = "前锋";
+@@ -741,6 +1492,18 @@ export default {
  					case "stratagem":
  						str2 = get.cnNumber(get.playerNumber()) + "人谋攻" + "-" + lib.translate[game.me.identity + "2"];
  						break;
@@ -3296,7 +3331,7 @@ index 67fb1b58b..45985d5ab 100644
  					default:
  						str2 = get.cnNumber(get.playerNumber()) + "人" + get.translation(lib.config.mode) + " - " + lib.translate[game.me.identity + "2"];
  				}
-@@ -789,6 +1531,12 @@ export default {
+@@ -789,6 +1552,12 @@ export default {
  		 * @param {boolean} [me] - 兼容旧逻辑的保留参数，目前不会影响显示范围。
  		 */
  		showIdentity(me) {
@@ -3309,7 +3344,7 @@ index 67fb1b58b..45985d5ab 100644
  			for (const player of game.players) {
  				// if(me===false&&player==game.me) continue;
  				player.node.identity.classList.remove("guessing");
-@@ -911,6 +1659,104 @@ export default {
+@@ -911,6 +1680,104 @@ export default {
  				}
  				return;
  			}
@@ -3414,7 +3449,7 @@ index 67fb1b58b..45985d5ab 100644
  			if (!game.zhu) {
  				if (get.population("fan") == 0) {
  					switch (me.identity) {
-@@ -1853,8 +2699,8 @@ export default {
+@@ -1853,8 +2720,8 @@ export default {
  						if (event.zhongmode) {
  							identityChoices = ["random", "zhu", "mingzhong", "zhong", "fan", "nei"];
  						} else {
@@ -3425,7 +3460,7 @@ index 67fb1b58b..45985d5ab 100644
  								identityChoices.push("commoner");
  							}
  						}
-@@ -2109,7 +2955,13 @@ export default {
+@@ -2109,7 +2976,13 @@ export default {
  						currentPlayer.identityShown = false;
  					}
  
@@ -3440,7 +3475,7 @@ index 67fb1b58b..45985d5ab 100644
  						for (const currentPlayer of game.players) {
  							delete currentPlayer.special_identity;
  						}
-@@ -2552,7 +3404,13 @@ export default {
+@@ -2552,7 +3425,13 @@ export default {
  						}
  						currentPlayer.identityShown = false;
  					}
@@ -3455,7 +3490,7 @@ index 67fb1b58b..45985d5ab 100644
  						const map = {};
  						const zhongs = game.filterPlayer(current => current.identity === "zhong");
  						const fans = game.filterPlayer(current => current.identity === "fan");
-@@ -2605,6 +3463,7 @@ export default {
+@@ -2605,6 +3484,7 @@ export default {
  								}
  								zhu.setIdentity();
  								zhu.node.identity.classList.remove("guessing");
@@ -3463,7 +3498,7 @@ index 67fb1b58b..45985d5ab 100644
  								me.setIdentity(identity);
  								me.node.identity.classList.remove("guessing");
  								if (me.special_identity) {
-@@ -2618,6 +3477,17 @@ export default {
+@@ -2618,6 +3498,17 @@ export default {
  							currentPlayer.identity
  						);
  					}
@@ -3481,7 +3516,7 @@ index 67fb1b58b..45985d5ab 100644
  
  					let list;
  					const list2 = [];
-@@ -2659,6 +3529,11 @@ export default {
+@@ -2659,6 +3550,11 @@ export default {
  						}
  						(hasZhugong ? list2 : list3).push(name);
  					}
@@ -3493,7 +3528,7 @@ index 67fb1b58b..45985d5ab 100644
  					game.broadcast(availableCharacters => {
  						for (const name in lib.characterReplace) {
  							const replacements = lib.characterReplace[name];
-@@ -2719,7 +3594,22 @@ export default {
+@@ -2719,7 +3615,22 @@ export default {
  							zhuListUnique.sort(lib.sort.character);
  							return zhuListUnique;
  						};
@@ -3517,7 +3552,7 @@ index 67fb1b58b..45985d5ab 100644
  					}
  					const chooseButtonEvent = game.zhu.chooseButton(true);
  					chooseButtonEvent.set("selectButton", lib.configOL.double_character ? 2 : 1);
-@@ -2727,6 +3617,10 @@ export default {
+@@ -2727,6 +3638,10 @@ export default {
  					chooseButtonEvent.set("ai", () => Math.random());
  				},
  				async (event, trigger, player, result) => {
@@ -3528,7 +3563,7 @@ index 67fb1b58b..45985d5ab 100644
  					if (!game.zhu.name) {
  						game.zhu.init(result.links[0], result.links[1]);
  					}
-@@ -2774,6 +3668,9 @@ export default {
+@@ -2774,6 +3689,9 @@ export default {
  				},
  				// step 2
  				async (event, trigger, player) => {
@@ -3538,7 +3573,7 @@ index 67fb1b58b..45985d5ab 100644
  					const list = [];
  					const selectButton = lib.configOL.double_character ? 2 : 1;
  
-@@ -2799,6 +3696,11 @@ export default {
+@@ -2799,6 +3717,11 @@ export default {
  						}
  						list.push([currentPlayer, [str, [event.list.randomRemove(Math.min(num, num2)), "characterx"]], selectButton, true]);
  					}
@@ -3550,7 +3585,7 @@ index 67fb1b58b..45985d5ab 100644
  					game.me.chooseButtonOL(list, (player, result) => {
  						if (game.online || player === game.me) {
  							player.init(result.links[0], result.links[1]);
-@@ -2807,6 +3709,10 @@ export default {
+@@ -2807,6 +3730,10 @@ export default {
  				},
  				// step 3
  				async (event, trigger, player, result) => {
@@ -3561,7 +3596,7 @@ index 67fb1b58b..45985d5ab 100644
  					let shen = [];
  					for (const id in result) {
  						if (result[id] && result[id].links) {
-@@ -2831,6 +3737,11 @@ export default {
+@@ -2831,6 +3758,11 @@ export default {
  							shen.push(lib.playerOL[id]);
  						}
  					}
@@ -3573,7 +3608,7 @@ index 67fb1b58b..45985d5ab 100644
  					event.result2 = result;
  					if (shen.length) {
  						shen = shen.map(currentPlayer => {
-@@ -2957,6 +3868,22 @@ export default {
+@@ -2957,6 +3889,22 @@ export default {
  		fan: "反",
  		commoner: "民",
  		cai: "猜",
@@ -3596,7 +3631,7 @@ index 67fb1b58b..45985d5ab 100644
  		cai2: "猜",
  		rZhu: "主",
  		rZhong: "忠",
-@@ -2980,6 +3907,20 @@ export default {
+@@ -2980,6 +3928,20 @@ export default {
  		nei2: "内奸",
  		fan2: "反贼",
  		commoner2: "平民",
@@ -3617,7 +3652,7 @@ index 67fb1b58b..45985d5ab 100644
  		random2: "随机",
  		enemy: "敌",
  		friend: "友",
-@@ -2998,6 +3939,16 @@ export default {
+@@ -2998,6 +3960,16 @@ export default {
  		ai_strategy_5: "天使",
  		ai_strategy_6: "仇主",
  		yexinbilu: "野心毕露",
@@ -3634,7 +3669,7 @@ index 67fb1b58b..45985d5ab 100644
  		stratagem_insight: "洞察",
  		sixiang_zhuque: "朱雀",
  		sixiang_xuanwu: "玄武",
-@@ -3102,6 +4053,40 @@ export default {
+@@ -3102,6 +4074,40 @@ export default {
  				if (_status.mode === "stratagem") {
  					return;
  				}
@@ -3675,7 +3710,7 @@ index 67fb1b58b..45985d5ab 100644
  				if (_status.mode === "purple") {
  					if (source) {
  						if (this.identity === "rZhu" || this.identity === "bZhu") {
-@@ -3133,6 +4118,29 @@ export default {
+@@ -3133,6 +4139,29 @@ export default {
  						});
  					}
  				}
@@ -3705,7 +3740,7 @@ index 67fb1b58b..45985d5ab 100644
  				if (this.identity === "fan" && source) {
  					source.draw(3);
  				} else if (this.identity === "commoner" && source) {
-@@ -3400,6 +4408,34 @@ export default {
+@@ -3400,6 +4429,39 @@ export default {
  			 * @this { Player }
  			 * @returns { void }
  			 */
@@ -3720,9 +3755,11 @@ index 67fb1b58b..45985d5ab 100644
 +				}
 +				if (_status.mode === "wujian" && WUJIAN_IDS.includes(this.identity)) {
 +					const back = this.identity[0] === "l" ? "lcamp" : "tcamp";
-+					// 显式传入别的值(猜测标记等)原样显示,只补牌背配色
++					// 配色表示阵营:内鬼的真实阵营与牌背相反(虎内鬼是龙军的人 → 红)。只有看得到「鬼」字的人才看到这个颜色,其余人看到的仍是牌背色的龙 / 虎
++					const flipped = back === "lcamp" ? "tcamp" : "lcamp";
++					// 显式传入别的值(猜测标记等)原样显示,配色同上
 +					if (typeof identity === "string" && identity !== this.identity && identity !== "cai") {
-+						return baseSetIdentity.call(this, identity, nature || back);
++						return baseSetIdentity.call(this, identity, nature || (identity === "wujian_gui" ? flipped : back));
 +					}
 +					const viewer = game.me && (game.me._trueMe || game.me);
 +					const full =
@@ -3733,14 +3770,17 @@ index 67fb1b58b..45985d5ab 100644
 +						viewer === this ||
 +						// 主帅只看得到己方安插在对方的内鬼(龙主帅 → 虎内鬼),对方护卫仍只见牌背
 +						(viewer && typeof viewer.identity === "string" && viewer.identity.endsWith("Zhu") && this.identity === (viewer.identity[0] === "l" ? "tGui" : "lGui"));
-+					return baseSetIdentity.call(this, full ? this.identity : this.identity[0] === "l" ? "wujian_long" : "wujian_hu", back);
++					if (full) {
++						return baseSetIdentity.call(this, this.identity, this.identity.endsWith("Gui") ? flipped : back);
++					}
++					return baseSetIdentity.call(this, this.identity[0] === "l" ? "wujian_long" : "wujian_hu", back);
 +				}
 +				return baseSetIdentity.call(this, identity, nature);
 +			},
  			showIdentity() {
  				this.node.identity.classList.remove("guessing");
  				this.identityShown = true;
-@@ -3913,6 +4949,65 @@ export default {
+@@ -3913,6 +4975,65 @@ export default {
  				}
  				return -7;
  			}
@@ -3806,7 +3846,7 @@ index 67fb1b58b..45985d5ab 100644
  			if (_status.mode === "stratagem") {
  				if (!game.zhu) {
  					if (from.identity === "nei" || to.identity === "nei") {
-@@ -4591,6 +5686,88 @@ export default {
+@@ -4591,6 +5712,88 @@ export default {
  		},
  	},
  	skill: {
@@ -4817,7 +4857,7 @@ index 08f9718b5..635190a68 100644
  									var interval = setInterval(function () {
  										if (n > 0) {
 diff --git a/apps/core/noname/ui/click/index.js b/apps/core/noname/ui/click/index.js
-index add63cd56..ac777511e 100644
+index add63cd56..1dceaa997 100644
 --- a/apps/core/noname/ui/click/index.js
 +++ b/apps/core/noname/ui/click/index.js
 @@ -413,6 +413,8 @@ export class Click {
@@ -4829,6 +4869,26 @@ index add63cd56..ac777511e 100644
  					} else if (button.info[i][2]) {
  						ui.create.div(".name", button.info[i][0] || "无名玩家", node);
  					} else {
+@@ -774,7 +776,8 @@ export class Click {
+ 			for (var i = 0; i < list2.length; i++) {
+ 				if (this.firstChild.innerHTML == list[list2[i]]) {
+ 					this.firstChild.innerHTML = list[list2[i + 1]];
+-					this.dataset.color = list2[i + 1];
++					// 【私用补丁】配色交给模式决定(无间道按阵营配色)
++					this.dataset.color = game.getIdentityMarkColor ? game.getIdentityMarkColor(this.parentNode, list2[i + 1]) : list2[i + 1];
+ 					break;
+ 				}
+ 			}
+@@ -831,7 +834,8 @@ export class Click {
+ 						node.listen(function () {
+ 							var info = this.link;
+ 							info[0].firstChild.innerHTML = info[1];
+-							info[0].dataset.color = info[2];
++							// 【私用补丁】配色交给模式决定(无间道按阵营配色)
++							info[0].dataset.color = game.getIdentityMarkColor ? game.getIdentityMarkColor(info[0].parentNode, info[2]) : info[2];
+ 							_status.clicked = false;
+ 						});
+ 					}
 diff --git a/apps/core/noname/ui/create/index.js b/apps/core/noname/ui/create/index.js
 index 6af9480e3..cd637040a 100644
 --- a/apps/core/noname/ui/create/index.js
