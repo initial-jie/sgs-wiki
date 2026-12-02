@@ -1824,10 +1824,20 @@ index 5f6527925..f538f5b71 100644
  };
  
 diff --git a/apps/core/character/sxrm/skill.js b/apps/core/character/sxrm/skill.js
-index 18a8593dd..c6db02bb3 100644
+index 18a8593dd..bff85e8dd 100644
 --- a/apps/core/character/sxrm/skill.js
 +++ b/apps/core/character/sxrm/skill.js
-@@ -4427,7 +4427,7 @@ const skills = {
+@@ -2650,7 +2650,8 @@ const skills = {
+ 				charlotte: true,
+ 				filter(event, player) {
+ 					const evt = event.getParent();
+-					return evt.name == "huogong" && evt.card?.storage?.huoe;
++					// 【私用补丁】标记名写错（huoe）导致整段效果从不触发，与上游后续修正一致
++					return evt.name == "huogong" && evt.card?.storage?.sxrmhuoe;
+ 				},
+ 				async cost(event, trigger, player) {
+ 					if (
+@@ -4427,7 +4428,7 @@ const skills = {
  			const result1 = await player.chooseToCompare(event.target).forResult();
  			if (game.hasPlayer(current => current != event.target && player.canCompare(current))) {
  				const result = await player

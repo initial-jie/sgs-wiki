@@ -169,6 +169,12 @@ One Night Ultimate Werewolf 房间,借鉴 Bezier Games 官方 app《Werewolf》�
   - 规则:击杀真实同阵营 → `modedDiscard` 全部牌;主帅 +1 血上限(占 zhu 位的那位在联机 >4 人路径会先吃标准主公 +1,单将时按 `maxHp > get.infoMaxHp(原上限)` 判断已加过);`checkResult`:龙内鬼死=龙军胜,虎内鬼死=虎军胜(主帅死不结束);`realAttitude` 按真实阵营。顺手修:`special_identity`(8 人特殊身份)在 baonue/dazhong/wujian 下跳过,否则 `fans.randomRemove()` 取空会崩。
   - 本地验证(8 人):配比 1/2/1 ×2、我(龙内鬼)看别人只有龙/虎、主帅视角看对方牌背真身、护卫杀本方主帅弃牌且虎内鬼暴露、虎内鬼死 → 虎军四人胜(含我这个龙内鬼)。**联机未实战**。
   - 至此四个变体(暴虐无道/大忠似奸/失心疯/无间道)+ 将池都在「游戏模式」下拉里。后续可做:线下将作扩展武将(线下孙寒华/SP徐氏/教主张角〖蔽众〗/暴君董卓〖肆虐〗/昏君刘宏〖障目〗〖鬻爵〗)、战绩回传 /api/history、技能常驻栏/重铸交互、手机横屏 PWA。
+**✅ 2026-12-01 慢·糜芳〖火厄〗不强制弃牌、不取消剩余目标(`character/sxrm/skill.js` 补丁,本地 dist 已含,Pages 待用户 deploy)**
+  - 用户(朋友反馈):慢糜芳的火厄有 bug,火攻既不是强制弃牌,打中了也不取消剩余目标。
+  - 原因:上游笔误。〖火厄〗给视为使用的【火攻】打的标记是 `storage.sxrmhuoe`,子技能 `sxrmhuoe_effect`(在 `chooseToDiscardBegin` 里做「强制弃牌 + 砍掉后面的目标 / 弃不了就让目标看手牌」)的 filter 查的却是 `storage.huoe`,整段从不触发,等于一张普通的多目标火攻。上游 main 后来已改成同名,我们基线 `4175c09` 还没有 → 补丁里改同一行;整个 `sxrm/skill.js` 基线与上游 main 只差这一行。
+  - 单机实测(5 人身份局,`reinit` 成慢糜芳):① 手里四种花色、指定三名目标 → 第一名展示后弃牌提示没有取消按钮(`forced`),弃牌造成 1 点火焰伤害,`useCard.targets` 只剩第一名,另两名没被结算;分配展示牌 ♦Q(12 < 13)失去 1 点体力。② 手里只有黑桃,三名目标依次持红桃 / 黑桃 / 红桃 → 第一名展示红桃,弃不了,目标 `viewHandcards` 看我手牌并继续;第二名展示黑桃,强制弃牌、造成伤害、第三名被取消;分配两张(10 + 9 ≥ 13)不掉血。联机没有另测(判定全在主机端)。
+  - **环境**:scratchpad 的 clone 12-01 零点又被系统清了(源码残缺,dist 还在)→ 旧目录改名 `noname-prev`,重 clone `4175c09` + 两份补丁 + 拷扩展 + `pnpm install && pnpm build` + postbuild,新 dist 15,827 文件。
+
 **✅ 2026-11-30 无间道:取消身份标记回到牌背;「鬼」按真实阵营上色(`mode/identity.js` + `ui/click/index.js` 补丁,本地 dist 已含,Pages 待用户 deploy)**
   - 用户:自己给别人标了身份后想取消,会变成「猜」而不是原来的龙 / 虎;内鬼的颜色应该是同队颜色——红主帅看红方内鬼是红色的「鬼」,内鬼看自己也是红色,其他人看他仍是蓝色的「虎」。
   - 标记:`getIdentityList` 的 wujian 分支把「猜」换成该角色的牌背项(`wujian_long` 龙 / `wujian_hu` 虎,弹出菜单里显示「龙(取消)」)。标记的点击处理原来直接把 `dataset.color` 设成标记键(卫 / 鬼的 CSS 都是蓝色),加钩子 `game.getIdentityMarkColor(player, key)`,两种标记方式(菜单 / 点击轮换)都走它。
