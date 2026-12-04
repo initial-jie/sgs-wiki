@@ -846,7 +846,7 @@ export const OFFLINE_HEROES = [
   },
   // ↓ 2026-12-04 OL 周年庆(12.5-12.13)新品武将,官网花名册/API 当日未收录 → 手录,graduate 候选。
   // 数据抄自 olwiki 武将档案页(general-game-{id}.html:势力/体力/品质/将灯/性别/技能/特点);官方公告 news/20261201_2994_3415 只有获取途径没有技能文本。
-  // 魔张角 —— olwiki 真 id 742。衍生技〖震寰〗在 derived-skills-room「魔张角」。〖天启〗对应表(用户 2026-12-04 提供:火杀→界程普疠火 / 雷杀→蔡瑁佐练 / 冰杀→晋张春华清冷 / 闪电→标张角雷击 / 火攻→界卧龙火计)也在 derived-skills-room;〖震寰〗修改后的〖济宇〗(用户同日提供:首次受伤改为「防止此伤害，进行一次【闪电】判定」)同在 derived-skills-room。
+  // 魔张角 —— olwiki 真 id 742。衍生技〖震寰〗在 derived-skills-room「魔张角」。〖天启〗对应表(用户 2026-12-04 提供:火杀→界程普疠火 / 雷杀→蔡瑁佐练 / 冰杀→晋张春华清冷 / 闪电→界张角雷击 / 火攻→界卧龙火计)也在 derived-skills-room;〖震寰〗修改后的〖济宇〗(用户同日提供:首次受伤改为「防止此伤害，进行一次【闪电】判定」)同在 derived-skills-room。
   {
     id: 9067, name: "魔张角", genre: "魔", series: "魔", faction: "群",
     factionSelectable: false, quality: "传说", hp: 3, initialHp: null,
