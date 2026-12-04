@@ -1008,10 +1008,30 @@ index 804290ed1..4bf3dd45d 100644
  		return `${start}阳：${yang}；阴：${yin}${end}`;
  	},
 diff --git a/apps/core/character/sp/skill.js b/apps/core/character/sp/skill.js
-index f0599fa45..2a41e5f64 100644
+index f0599fa45..dfdb1fa35 100644
 --- a/apps/core/character/sp/skill.js
 +++ b/apps/core/character/sp/skill.js
-@@ -5138,13 +5138,15 @@ const skills = {
+@@ -463,8 +463,9 @@ const skills = {
+ 			return firstLose === event || firstLose?.getParent() === event;
+ 		},
+ 		async content(event, trigger, player) {
++			// 【私用补丁】上线版:获得一张「手牌中」未拥有花色的牌(测试服是区域内)
+ 			const owned = player
+-				.getCards("hej")
++				.getCards("h")
+ 				.map(card => get.suit(card, player))
+ 				.filter(suit => lib.suit.includes(suit))
+ 				.toUniqued();
+@@ -484,7 +485,7 @@ const skills = {
+ 				await player.gain(cards, "gain2");
+ 			}
+ 			const suits = player
+-				.getCards("hej")
++				.getCards("h")
+ 				.map(card => get.suit(card, player))
+ 				.filter(suit => lib.suit.includes(suit))
+ 				.toUniqued();
+@@ -5138,13 +5139,15 @@ const skills = {
  			event.result = await player
  				.chooseTarget({
  					prompt: get.prompt2(event.skill),
@@ -1030,7 +1050,7 @@ index f0599fa45..2a41e5f64 100644
  							return 0;
  						}
  						return get.damageEffect(target, player, player, "fire");
-@@ -5156,11 +5158,54 @@ const skills = {
+@@ -5156,11 +5159,54 @@ const skills = {
  			const {
  				targets: [target],
  			} = event;
@@ -1087,7 +1107,7 @@ index f0599fa45..2a41e5f64 100644
  			skip: {
  				charlotte: true,
  				forced: true,
-@@ -5193,13 +5238,17 @@ const skills = {
+@@ -5193,13 +5239,17 @@ const skills = {
  		marktext: "☯",
  		intro: {
  			content(storage, player) {
@@ -1106,7 +1126,7 @@ index f0599fa45..2a41e5f64 100644
  			return game.hasGlobalHistory("changeHp", evt => {
  				return evt.getParent()?.name == "damage" && evt.getParent()?.hasNature();
  			});
-@@ -5211,7 +5260,7 @@ const skills = {
+@@ -5211,7 +5261,7 @@ const skills = {
  				const result = await player
  					.chooseBool({
  						prompt: get.prompt(event.name),
@@ -1115,7 +1135,7 @@ index f0599fa45..2a41e5f64 100644
  						choice: true,
  					})
  					.forResult();
-@@ -5221,16 +5270,11 @@ const skills = {
+@@ -5221,16 +5271,11 @@ const skills = {
  					await player.draw({ num: 2 });
  				}
  			} else {
@@ -1134,7 +1154,151 @@ index f0599fa45..2a41e5f64 100644
  					})
  					.set("onresult", result => {
  						const player = get.player();
-@@ -13584,9 +13628,16 @@ const skills = {
+@@ -7249,18 +7294,8 @@ const skills = {
+ 			player: "useCardAfter",
+ 		},
+ 		filter(event, player) {
+-			if (!player.hasHistory("lose", evtx => evtx?.hs?.length && (evtx.relatedEvent || evtx.getParent()) == event)) {
+-				return false;
+-			}
+-			return (
+-				player.getHistory(
+-					"useCard",
+-					evt => {
+-						return player.hasHistory("lose", evtx => evtx?.hs?.length && (evtx.relatedEvent || evtx.getParent()) == evt);
+-					},
+-					event
+-				).length <= 2
+-			);
++			// 【私用补丁】上线版:每回合前两次使用的牌(测试服只算手牌)
++			return player.getHistory("useCard", null, event).length <= 2;
+ 		},
+ 		async cost(event, trigger, player) {
+ 			event.result = await player
+@@ -7304,60 +7339,100 @@ const skills = {
+ 			}
+ 		},
+ 	},
++	// 【私用补丁】2026-12-04 按 OL 上线版重写(测试服版:可选发动、不摸牌、下次濒死回复至 1、期间不能对其他角色用桃)
++	// 上线版:锁定技，所有角色的【桃】双倍计入手牌上限。结束阶段，你选择一名角色并摸X张牌（X为其手牌中【桃】的数量）。
++	// 直到你下回合开始前，其进入濒死状态时，若为首次，其回复体力至1，否则本次濒死结算中你不能使用【桃】。
+ 	olcunze: {
+ 		trigger: {
+ 			player: "phaseJieshuBegin",
+ 		},
++		// 不能写 forced:引擎对 forced 技能会跳过 cost(选目标)这一步;锁定技 + cost 里强制选目标
++		locked: true,
++		global: "olcunze_tao",
+ 		async cost(event, trigger, player) {
+ 			event.result = await player
+-				.chooseTarget(get.prompt2(event.skill))
++				.chooseTarget("存择：选择一名角色", "摸X张牌（X为其手牌中【桃】的数量）；直到你下回合开始，其首次进入濒死状态时回复体力至1", true)
+ 				.set("ai", target => {
+-					let att = get.attitude(get.player(), target);
+-					if (att > 0) {
+-						return att + 1;
+-					}
+-					if (att == 0) {
+-						return Math.random();
++					const player = get.player();
++					const att = get.attitude(player, target);
++					if (att <= 0) {
++						return att;
+ 					}
+-					return att;
++					return att + 1 + target.countCards("h", "tao") + (target.hp <= 2 ? 2 : 0);
+ 				})
+ 				.forResult();
+ 		},
+ 		async content(event, trigger, player) {
+-			player.removeSkill(event.name + "_effect");
+ 			const target = event.targets[0];
+-			player.addTempSkill(event.name + "_effect", { player: "dieAfter" });
+-			player.markAuto(event.name + "_effect", target);
++			player.removeSkill("olcunze_effect");
++			player.addTempSkill("olcunze_effect", { player: ["phaseBegin", "dieAfter"] });
++			player.storage.olcunze_effect = [target];
++			player.storage.olcunze_used = false;
++			player.markSkill("olcunze_effect");
++			const num = target.countCards("h", card => get.name(card, target) == "tao");
++			if (num > 0) {
++				await player.draw(num);
++			}
+ 		},
+ 		subSkill: {
+-			effect: {
+-				audio: "olcunze",
+-				onremove: true,
++			// 所有角色的【桃】双倍计入手牌上限:等价于每张手里的桃让手牌上限 -1
++			tao: {
+ 				charlotte: true,
+ 				mod: {
+-					playerEnabled(card, player, target) {
+-						if (get.name(card) == "tao" && player != target) {
+-							return false;
++					maxHandcard(player, num) {
++						if (!game.hasPlayer(current => current.hasSkill("olcunze"))) {
++							return;
+ 						}
++						return num - player.countCards("h", card => get.name(card, player) == "tao");
+ 					},
+ 				},
++			},
++			effect: {
++				audio: "olcunze",
++				charlotte: true,
++				onremove(player) {
++					delete player.storage.olcunze_effect;
++					delete player.storage.olcunze_used;
++				},
+ 				trigger: {
+ 					global: "dying",
+ 				},
+ 				filter(event, player) {
+-					return player.getStorage("olcunze_effect").includes(event.player) && event.player.hp < 1;
++					return player.getStorage("olcunze_effect").includes(event.player);
+ 				},
+ 				forced: true,
+ 				logTarget: "player",
+ 				async content(event, trigger, player) {
+-					//player.unmarkAuto(event.name, [trigger.player]);
+-					player.removeSkill(event.name);
+-					await trigger.player.recoverTo(1);
++					if (!player.storage.olcunze_used) {
++						player.storage.olcunze_used = true;
++						if (trigger.player.hp < 1) {
++							await trigger.player.recoverTo(1);
++						}
++					} else {
++						player.addTempSkill("olcunze_ban", { global: "dyingAfter" });
++					}
+ 				},
+ 				marktext: "存",
+ 				intro: {
+ 					name: "存择",
+-					content: "$下次进入濒死时，你令其回复体力至1点且期间你不能对其他角色使用【桃】",
++					content(storage, player) {
++						return get.translation(storage) + (player.storage.olcunze_used ? "再次进入濒死状态时，你本次濒死结算中不能使用【桃】" : "首次进入濒死状态时回复体力至1");
++					},
++				},
++			},
++			ban: {
++				charlotte: true,
++				mod: {
++					cardEnabled(card, player) {
++						if (get.name(card) == "tao") {
++							return false;
++						}
++					},
++					cardSavable(card, player) {
++						if (get.name(card) == "tao") {
++							return false;
++						}
++					},
+ 				},
+ 			},
+ 		},
+@@ -13584,9 +13659,16 @@ const skills = {
  						const num = Math.min(target.hasDisabledSlot() + target.isDamaged() + 1, types.length),
  							selected = [];
  						while (selected.length < num) {
@@ -1152,7 +1316,7 @@ index f0599fa45..2a41e5f64 100644
  									[
  										[
  											["equip", "恢复一个装备栏"],
-@@ -13597,6 +13648,7 @@ const skills = {
+@@ -13597,6 +13679,7 @@ const skills = {
  									],
  								])
  								.set("forceAuto", true)
@@ -1160,7 +1324,7 @@ index f0599fa45..2a41e5f64 100644
  								.set("filterButton", button => {
  									const player = get.event().player;
  									if (get.event().selected.includes(button.link)) {
-@@ -19954,30 +20006,37 @@ const skills = {
+@@ -19954,30 +20037,37 @@ const skills = {
  	//OL周群
  	oltianhou: {
  		audio: 2,
@@ -1208,7 +1372,7 @@ index f0599fa45..2a41e5f64 100644
  					})
  					.forResult();
  				const { moved } = result;
-@@ -19985,53 +20044,20 @@ const skills = {
+@@ -19985,53 +20075,20 @@ const skills = {
  					const [top, hand] = moved;
  					const ordering = top.filter(i => hs.includes(i));
  					const gain = hand.filter(i => cards.includes(i));
@@ -1271,7 +1435,7 @@ index f0599fa45..2a41e5f64 100644
  			await player.showCards(card, get.translation(player) + "发动了【天候】");
  			const suit = get.suit(card, false),
  				skill = "oltianhou_" + suit;
-@@ -20052,7 +20078,8 @@ const skills = {
+@@ -20052,7 +20109,8 @@ const skills = {
  				if (result.bool && result.targets?.length) {
  					const target = result.targets[0];
  					player.line(target, "green");
@@ -1281,7 +1445,7 @@ index f0599fa45..2a41e5f64 100644
  					game.broadcastAll(function (bg) {
  						_status.tempBackground = bg;
  						game.updateBackground();
-@@ -20277,17 +20304,21 @@ const skills = {
+@@ -20277,17 +20335,21 @@ const skills = {
  	},
  	olchenshuo: {
  		audio: 2,
@@ -1311,7 +1475,7 @@ index f0599fa45..2a41e5f64 100644
  					},
  				})
  				.forResult();
-@@ -20305,34 +20336,12 @@ const skills = {
+@@ -20305,34 +20367,12 @@ const skills = {
  			return info.length == get.cardNameLength(card);
  		},
  		async content(event, trigger, player) {
@@ -1350,7 +1514,7 @@ index f0599fa45..2a41e5f64 100644
  			const cardInfo = {
  				type: get.type2(card, player),
  				suit: get.suit(card, player),
-@@ -20358,12 +20367,8 @@ const skills = {
+@@ -20358,12 +20398,8 @@ const skills = {
  					game.broadcastAll(function () {
  						ui.clear();
  					});
@@ -1364,7 +1528,7 @@ index f0599fa45..2a41e5f64 100644
  					await player.gain(cards);
  					break;
  				}
-@@ -22374,7 +22379,8 @@ const skills = {
+@@ -22374,7 +22410,8 @@ const skills = {
  			return player.hp > 0;
  		},
  		async content(event, trigger, player) {
@@ -1374,7 +1538,7 @@ index f0599fa45..2a41e5f64 100644
  			const targets = game.filterPlayer(current => current != player && current.countCards("h") > 0 && player.inRange(current));
  			if (targets.length > 0) {
  				let result;
-@@ -25240,7 +25246,8 @@ const skills = {
+@@ -25240,7 +25277,8 @@ const skills = {
  				var skills = source.getStockSkills("一！", "五！");
  				for (var skill of skills) {
  					var info = get.info(skill);
@@ -1384,7 +1548,7 @@ index f0599fa45..2a41e5f64 100644
  						return true;
  					}
  				}
-@@ -25264,14 +25271,15 @@ const skills = {
+@@ -25264,14 +25302,15 @@ const skills = {
  				var skills = source.getStockSkills("一！", "五！");
  				for (var skill of skills) {
  					var info = get.info(skill);
@@ -1402,7 +1566,7 @@ index f0599fa45..2a41e5f64 100644
  					return _status.event.sources.includes(target);
  				})
  				.set("sources", sources)
-@@ -25292,7 +25300,8 @@ const skills = {
+@@ -25292,7 +25331,8 @@ const skills = {
  				let skills = target.getStockSkills("一！", "五！");
  				skills = skills.filter(function (skill) {
  					var info = get.info(skill);
@@ -1412,7 +1576,7 @@ index f0599fa45..2a41e5f64 100644
  						return true;
  					}
  				});
-@@ -25358,7 +25367,8 @@ const skills = {
+@@ -25358,7 +25398,8 @@ const skills = {
  							if (
  								target.storage[key] &&
  								player.hasHistory("damage", function (evt) {
@@ -1422,7 +1586,7 @@ index f0599fa45..2a41e5f64 100644
  								})
  							) {
  								for (const skill in target.disabledSkills) {
-@@ -26867,6 +26877,12 @@ const skills = {
+@@ -26867,6 +26908,12 @@ const skills = {
  				player.logSkill("tongxie", targets);
  				player.addTempSkill("tongxie_effect", { player: "phaseBegin" });
  				player.markAuto("tongxie_effect", targets);
@@ -1435,7 +1599,7 @@ index f0599fa45..2a41e5f64 100644
  				let min = player.countCards("h"),
  					min_player = player;
  				for (const i of targets) {
-@@ -26893,7 +26909,14 @@ const skills = {
+@@ -26893,7 +26940,14 @@ const skills = {
  				audio: "tongxie",
  				charlotte: true,
  				trigger: { global: "useCardAfter" },
@@ -1451,7 +1615,7 @@ index f0599fa45..2a41e5f64 100644
  				forced: true,
  				popup: false,
  				filter(event, player) {
-@@ -27041,6 +27064,11 @@ const skills = {
+@@ -27041,6 +27095,11 @@ const skills = {
  				},
  			},
  			count2: { charlotte: true },
@@ -1463,7 +1627,7 @@ index f0599fa45..2a41e5f64 100644
  		},
  	},
  	//群马超
-@@ -28228,10 +28256,8 @@ const skills = {
+@@ -28228,10 +28287,8 @@ const skills = {
  			gain: {
  				charlotte: true,
  				audio: "qiaoli",
@@ -1476,7 +1640,7 @@ index f0599fa45..2a41e5f64 100644
  				forced: true,
  				async content(event, trigger, player) {
  					player.removeSkill(event.name);
-@@ -28253,11 +28279,15 @@ const skills = {
+@@ -28253,11 +28310,15 @@ const skills = {
  		audio: 2,
  		trigger: { target: "useCardToTarget" },
  		filter(event, player) {
@@ -1493,7 +1657,7 @@ index f0599fa45..2a41e5f64 100644
  			return player != event.player && player.countCards("h") > 0;
  		},
  		usable: 1,
-@@ -30195,7 +30225,8 @@ const skills = {
+@@ -30195,7 +30256,8 @@ const skills = {
  					if (!list.length) {
  						return 0;
  					}
@@ -1503,7 +1667,7 @@ index f0599fa45..2a41e5f64 100644
  				})
  				.forResult();
  			if (result.bool) {
-@@ -30250,10 +30281,12 @@ const skills = {
+@@ -30250,10 +30312,12 @@ const skills = {
  					event.stopped = true;
  				}
  				if (event.target.isIn() && event.count > 0) {
@@ -1518,7 +1682,7 @@ index f0599fa45..2a41e5f64 100644
  						if (!event.target.storage.oljuanxia_counter) {
  							event.target.storage.oljuanxia_counter = {};
  						}
-@@ -30268,7 +30301,8 @@ const skills = {
+@@ -30268,7 +30332,8 @@ const skills = {
  		},
  		subSkill: {
  			counter: {
@@ -1528,7 +1692,7 @@ index f0599fa45..2a41e5f64 100644
  				forced: true,
  				charlotte: true,
  				onremove: true,
-@@ -39300,7 +39334,8 @@ const skills = {
+@@ -39300,7 +39365,8 @@ const skills = {
  			}
  		},
  		filter(event, player) {
@@ -1538,7 +1702,7 @@ index f0599fa45..2a41e5f64 100644
  		},
  		onremove(player, skill) {
  			var cards = player.getExpansions(skill);
-@@ -39381,7 +39416,8 @@ const skills = {
+@@ -39381,7 +39447,8 @@ const skills = {
  			if (result.bool) {
  				event.cardname = result.links[0][2];
  				player.logSkill("shefu");
@@ -1548,7 +1712,7 @@ index f0599fa45..2a41e5f64 100644
  				if (result2.bool) {
  					const card = result2.cards[0];
  					event.card = card;
-@@ -39480,11 +39516,9 @@ const skills = {
+@@ -39480,11 +39547,9 @@ const skills = {
  						}
  					}
  				}
@@ -1561,7 +1725,7 @@ index f0599fa45..2a41e5f64 100644
  				if (loseNext) {
  					await loseNext;
  				}
-@@ -45569,6 +45603,10 @@ const skills = {
+@@ -45569,6 +45634,10 @@ const skills = {
  			return game.hasPlayer(current => get.info("songci").filterTarget(null, player, current));
  		},
  		filterTarget(card, player, target) {
@@ -1572,7 +1736,7 @@ index f0599fa45..2a41e5f64 100644
  			return !player.getStorage("songci").includes(target);
  		},
  		logAudio(event, player) {
-@@ -45601,22 +45639,7 @@ const skills = {
+@@ -45601,22 +45670,7 @@ const skills = {
  				},
  			},
  		},
@@ -1596,7 +1760,7 @@ index f0599fa45..2a41e5f64 100644
  	},
  	baobian: {
  		trigger: { player: ["phaseBefore", "changeHp"] },
-@@ -46458,17 +46481,10 @@ const skills = {
+@@ -46458,17 +46512,10 @@ const skills = {
  						}
  						case 2: {
  							player.line(trigger.player, "green");
@@ -1617,7 +1781,7 @@ index f0599fa45..2a41e5f64 100644
  							}
  							break;
  						}
-@@ -47232,7 +47248,32 @@ const skills = {
+@@ -47232,7 +47279,32 @@ const skills = {
  		frequent: true,
  		async content(event, trigger, player) {
  			const num = lib.suit.filter(suit => player.hasMark(`xinfu_falu_${suit}`)).length;
@@ -1651,7 +1815,7 @@ index f0599fa45..2a41e5f64 100644
  		},
  		ai: { combo: "xinfu_falu" },
  	},
-@@ -47357,16 +47398,17 @@ const skills = {
+@@ -47357,16 +47429,17 @@ const skills = {
  			club: {
  				audio: "xinfu_zhenyi",
  				enable: "chooseToUse",
@@ -1673,7 +1837,7 @@ index f0599fa45..2a41e5f64 100644
  				check(card) {
  					return 15 - get.value(card);
  				},
-@@ -47392,12 +47434,21 @@ const skills = {
+@@ -47392,12 +47465,21 @@ const skills = {
  					});
  				},
  				prompt2(event) {
@@ -1698,9 +1862,30 @@ index f0599fa45..2a41e5f64 100644
  			},
  		},
 diff --git a/apps/core/character/sp/translate.js b/apps/core/character/sp/translate.js
-index 5f6527925..f538f5b71 100644
+index 5f6527925..d8beed82d 100644
 --- a/apps/core/character/sp/translate.js
 +++ b/apps/core/character/sp/translate.js
+@@ -9,9 +9,9 @@ const translates = {
+ 	ol_sunhanhua: "OL孙寒华",
+ 	ol_sunhanhua_prefix: "OL",
+ 	ol_cailian: "彩莲",
+-	ol_cailian_info: "锁定技，你每轮首次造成的伤害与回复+1，且你与此牌花色相同的手牌不计入手牌上限。",
++	ol_cailian_info: "锁定技，你每轮首次造成的伤害或回复+1，且你与此牌花色相同的手牌不计入手牌上限。",
+ 	ol_cailian_skill: "彩莲",
+-	ol_cailian_skill_info: "锁定技，你每轮首次造成的伤害与回复+1，且你与此牌花色相同的手牌不计入手牌上限。",
++	ol_cailian_skill_info: "锁定技，你每轮首次造成的伤害或回复+1，且你与此牌花色相同的手牌不计入手牌上限。",
+ 	olhuaguang: "华光",
+ 	olhuaguang_info: "每轮开始时、准备阶段，你可选择一项：1.将【彩莲】置入一个装备栏；2.修改【彩莲】花色。",
+ 	olxuanbai: "玄白",
+@@ -21,7 +21,7 @@ const translates = {
+ 	oljihui: "济惠",
+ 	oljihui_info: "锁定技，每回合首次有角色回复体力后，你摸一张牌。你本轮首次失去牌数大于体力值后，你获得一张【桃】。",
+ 	olxiaju: "霞举",
+-	olxiaju_info: "锁定技，每回合第一次失去牌后，你获得一张你区域内没有的花色的牌。若你以此法集齐四种花色的牌，你下次以此法改为获得两张牌。",
++	olxiaju_info: "锁定技，你每回合首次失去牌后，你获得一张手牌中未拥有花色的牌。若因此凑齐四种花色，下次此技能获得牌数+1。",
+ 	caoying_basic: "基本",
+ 	caoying_trick: "锦囊",
+ 	caoying_equip: "装备",
 @@ -39,7 +39,7 @@ const translates = {
  	xinfu_fujian: "伏间",
  	xinfu_fujian_info: "锁定技，结束阶段，你观看一名随机的其他角色的随机X张手牌。（X为场上手牌最少的角色的手牌数）",
@@ -1801,6 +1986,19 @@ index 5f6527925..f538f5b71 100644
  	ol_kebineng: "OL轲比能",
  	ol_kebineng_prefix: "OL",
  	olpingduan: "平端",
+@@ -1552,10 +1552,10 @@ const translates = {
+ 	ol_caizhenji: "OL蔡贞姬",
+ 	ol_caizhenji_prefix: "OL",
+ 	olkedi: "柯笛",
+-	olkedi_info: "当你每回合前两次使用手牌结算后，你可令一名角色重铸一张牌。你可使用以此法重铸的牌直到你的下回合。",
++	olkedi_info: "当你每回合前两次使用的牌结算后，你可令一名角色重铸一张牌。你可无次数限制使用以此法重铸的牌直到你的下回合开始。",
+ 	olkedi_append: "<li>不知道它怎么用的，先搁置，改成重铸之后直接能用一次",
+ 	olcunze: "存择",
+-	olcunze_info: "结束阶段，你可选择一名角色。直到你下次发动此技能，其下次进入濒死时，回复至1体力。你于此期间不能对其他角色使用【桃】。",
++	olcunze_info: "锁定技，所有角色的【桃】双倍计入手牌上限。结束阶段，你选择一名角色并摸X张牌（X为其手牌中【桃】的数量）。直到你下回合开始前，其进入濒死状态时，若为首次，其回复体力至1，否则本次濒死结算中你不能使用【桃】。",
+ 	ol_qiaoxuan: "OL桥玄",
+ 	ol_qiaoxuan_prefix: "OL",
+ 	oltingji: "霆击",
 @@ -1637,9 +1637,9 @@ const translates = {
  	ol_huangfusong: "OL皇甫嵩",
  	ol_huangfusong_prefix: "OL",

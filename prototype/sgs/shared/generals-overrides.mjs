@@ -312,18 +312,18 @@ export const OFFLINE_HEROES = [
     avatar: "https://initial-jie.github.io/sgs-wiki/assets/heroes/shenhuangyueying.jpg",
     tool: null, offline: true,
   },
-  // 孙寒华(OL 版)—— olwiki 真 id 774(官网花名册 2026-10-17 未收录,olwiki 品质「未标注」= 测试版),用户已买到实体卡;graduate 候选。
-  // 技能抄自 olwiki;衍生牌【彩莲】与衍生技 荡魔/济惠/霞举 在 derived-cards-room / derived-skills-room 的「孙寒华」条目
+  // 孙寒华(OL 版)—— olwiki 真 id 774。2026-10-17 按测试版手录;**2026-12-04 OL 周年祈福正式上线**(限定,将灯 祈福),
+  // 按 olwiki 正式版核对:华光/玄白 文本未变,衍生技〖霞举〗改为「获得一张手牌中未拥有花色的牌」。官网花名册/API 当日仍未收录 → 仍是 graduate 候选(官网收录后删本条,--ids 774)。
+  // 衍生牌【彩莲】与衍生技 荡魔/济惠/霞举 在 derived-cards-room / derived-skills-room 的「孙寒华」条目
   {
-    id: 9027, name: "孙寒华", genre: "璀璨星河", series: "标", faction: "吴",
-    factionSelectable: false, quality: "测试版", hp: 3, initialHp: null,
+    id: 9027, name: "孙寒华", genre: "其他", series: "标", faction: "吴",
+    factionSelectable: false, quality: "限定", hp: 3, initialHp: null,
     tags: ["形态切换", "过牌"],
     skills: [
       { name: "华光", effect: "每轮开始时、准备阶段，你可选择：1.将【彩莲】置入一个装备栏；2.修改【彩莲】花色。" },
       { name: "玄白", effect: "锁定技，当【彩莲】进入你的一个装备栏后，你切换为不同的形态：武器栏—荡魔；防具栏—济惠；宝物栏—霞举。" },
     ],
-    characteristic: "将彩莲置入不同的装备栏切换形态获得更高收益。",
-    cardWarn: "OL 测试版武将(olwiki 品质未标注),技能文本以本房间为准;正式版若有改动再同步",
+    characteristic: "将莲华置入不同的装备栏切换形态获得更高收益。",
     cover: "https://web.sanguosha.com/220/h5_2/res/runtime/pc/general/big/static/77400.png",
     avatar: "https://web.sanguosha.com/220/h5_2/res/runtime/pc/general/skinShop/77400.png",
     tool: null, offline: true,
@@ -842,6 +842,50 @@ export const OFFLINE_HEROES = [
     characteristic: "可打直伤可跳阶段，监听属性伤害获取收益。",
     cover: "https://web.sanguosha.com/220/h5_2/res/runtime/pc/general/big/static/74300.png",
     avatar: "https://web.sanguosha.com/220/h5_2/res/runtime/pc/general/skinShop/74300.png",
+    tool: null, offline: true,
+  },
+  // ↓ 2026-12-04 OL 周年庆(12.5-12.13)新品武将,官网花名册/API 当日未收录 → 手录,graduate 候选。
+  // 数据抄自 olwiki 武将档案页(general-game-{id}.html:势力/体力/品质/将灯/性别/技能/特点);官方公告 news/20261201_2994_3415 只有获取途径没有技能文本。
+  // 魔张角 —— olwiki 真 id 742。衍生技〖震寰〗在 derived-skills-room「魔张角」。〖天启〗「获得对应技能」的对应表、〖震寰〗「修改济宇」的具体内容 olwiki 没写,待游戏内补。
+  {
+    id: 9067, name: "魔张角", genre: "魔", series: "魔", faction: "群",
+    factionSelectable: false, quality: "传说", hp: 3, initialHp: null,
+    tags: ["过牌", "辅助", "进攻"],
+    skills: [
+      { name: "济宇", effect: "锁定技，每当弃牌堆凑齐一组花色或类型后，你获得一张能造成属性伤害的牌（每回合限一次）。你每回合首次受到伤害时，令至多X名角色随机获得一张“济宇”记录花色或类型的牌（X为当前“济宇”记录类型、花色数）。" },
+      { name: "天启", effect: "出牌阶段，你可重铸一张能造成属性伤害的牌，并获得对应技能。若你因此技能全场最多，你入魔，获得〖震寰〗。" },
+    ],
+    characteristic: "天道既启，风雷降世。",
+    cover: "https://web.sanguosha.com/220/h5_2/res/runtime/pc/general/big/static/74200.png",
+    avatar: "https://web.sanguosha.com/220/h5_2/res/runtime/pc/general/skinShop/74200.png",
+    tool: null, offline: true,
+  },
+  // 许劭 —— olwiki 真 id 757(OL 此前没有许劭)。「评鉴」是游戏内的找称号小游戏(找到哪个武将称号就得到对应技能),文本没有展开。
+  {
+    id: 9068, name: "许劭", genre: "其他", series: "SP", faction: "群",
+    factionSelectable: false, quality: "限定", hp: 4, initialHp: null,
+    tags: ["辅助", "过牌"],
+    skills: [
+      { name: "世论", effect: "出牌阶段限一次，你可进行“评鉴”并获得对应技能（每回合每个时机限发动一次）。" },
+      { name: "濯名", effect: "当你每回合首次造成或受到伤害时，可令一名其他角色获得一个“评鉴”技能，直到其发动此技能；有角色失去一个“评鉴”技能后，你摸一张牌。" },
+    ],
+    characteristic: "月旦评天下。",
+    cover: "https://web.sanguosha.com/220/h5_2/res/runtime/pc/general/big/static/75700.png",
+    avatar: "https://web.sanguosha.com/220/h5_2/res/runtime/pc/general/skinShop/75700.png",
+    tool: null, offline: true,
+  },
+  // 蔡贞姬 —— olwiki 真 id 667(OL 此前没有蔡贞姬)。
+  {
+    id: 9069, name: "蔡贞姬", genre: "其他", series: "标", faction: "魏",
+    factionSelectable: false, quality: "史诗", hp: 3, initialHp: null,
+    tags: ["辅助", "防御"],
+    skills: [
+      { name: "柯笛", effect: "当你每回合前两次使用的牌结算后，你可令一名角色重铸一张牌。你可无次数限制使用以此法重铸的牌直到你的下回合开始。" },
+      { name: "存择", effect: "锁定技，所有角色的【桃】双倍计入手牌上限。结束阶段，你选择一名角色并摸X张牌（X为其手牌中【桃】的数量）。直到你下回合开始前，其进入濒死状态时，若为首次，其回复体力至1，否则本次濒死结算中你不能使用【桃】。" },
+    ],
+    characteristic: "必须谨慎抉择要保护的人，可以帮助队友重铸牌。",
+    cover: "https://web.sanguosha.com/220/h5_2/res/runtime/pc/general/big/static/66700.png",
+    avatar: "https://web.sanguosha.com/220/h5_2/res/runtime/pc/general/skinShop/66700.png",
     tool: null, offline: true,
   },
 ];
