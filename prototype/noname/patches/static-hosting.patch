@@ -489,8 +489,57 @@ index b27e7cad9..5b0626d7e 100644
  	zc26_shenxie_info: "每回合限一次，以你为唯一目标的黑色牌结算后，你可以将场上一张装备牌当未以此法使用过的延时锦囊牌使用（均使用过后重置）；此类锦囊牌在判定区内同时有被转化的装备牌的效果。",
  	zc26_huaxiu: "化朽",
  	zc26_huaxiu_info: `出牌阶段限一次，你可以将一种“藏巧”装备牌效果修改为下述对应顺序的牌直到下回合开始：${get.poptip("zc26_zhuge")}、${get.poptip("zc26_bagua")}、${get.poptip("zc26_lingling")}。`,
+diff --git a/apps/core/character/onlyOL/character.js b/apps/core/character/onlyOL/character.js
+index 85e82a381..c9084ab39 100644
+--- a/apps/core/character/onlyOL/character.js
++++ b/apps/core/character/onlyOL/character.js
+@@ -73,6 +73,14 @@ const characters = {
+ 		hp: 5,
+ 		skills: ["olzhuohun", "olchenshi"],
+ 	},
++	// 【私用补丁】OL 魔张角(2026-12-04 上线,上游尚未实现);立绘放在我们的扩展目录
++	dm_zhangjiao: {
++		sex: "male",
++		group: "qun",
++		hp: 3,
++		skills: ["oljiyu", "oltianqi"],
++		img: "extension/sgs-friends/dm_zhangjiao.jpg",
++	},
+ 	ol_xiahoushi: {
+ 		sex: "female",
+ 		group: "shu",
+diff --git a/apps/core/character/onlyOL/characterTitle.js b/apps/core/character/onlyOL/characterTitle.js
+index 01531c756..944eb287b 100644
+--- a/apps/core/character/onlyOL/characterTitle.js
++++ b/apps/core/character/onlyOL/characterTitle.js
+@@ -11,6 +11,7 @@ export default {
+ 	ol_jie_zhuran: "不动之督",
+ 	ol_zhuhuan: "中洲拒天人",
+ 	dm_zhangfei: "祭命的战神",
++	dm_zhangjiao: "正世的道首",
+ 	ol_xiahoushi: "疾冲之恋",
+ 	shen_sunquan: "坐断东南",
+ 	shen_dianwei: "襢裼暴虎",
+diff --git a/apps/core/character/onlyOL/dynamicTranslate.js b/apps/core/character/onlyOL/dynamicTranslate.js
+index aba16d258..4db094de8 100644
+--- a/apps/core/character/onlyOL/dynamicTranslate.js
++++ b/apps/core/character/onlyOL/dynamicTranslate.js
+@@ -1,6 +1,13 @@
+ import { lib, game, ui, get, ai, _status } from "noname";
+ 
+ const dynamicTranslates = {
++	// 【私用补丁】魔张角〖济宇〗被〖震寰〗修改后的文本
++	oljiyu(player, skill) {
++		if (player.storage[skill]?.modified) {
++			return "锁定技，每当弃牌堆凑齐一组花色或类型后，你获得一张能造成属性伤害的牌（每回合限一次）。你每回合首次受到伤害时，防止此伤害，进行一次【闪电】判定。";
++		}
++		return lib.translate[skill + "_info"];
++	},
+ 	olzhuohun(player, skill) {
+ 		const bool = player.storage[skill];
+ 		if (bool) {
 diff --git a/apps/core/character/onlyOL/skill.js b/apps/core/character/onlyOL/skill.js
-index 661a36df6..3a7ece052 100644
+index 661a36df6..a78235776 100644
 --- a/apps/core/character/onlyOL/skill.js
 +++ b/apps/core/character/onlyOL/skill.js
 @@ -18,25 +18,45 @@ const skills = {
@@ -782,8 +831,269 @@ index 661a36df6..3a7ece052 100644
  			}
  			await targets[0].swapEquip(targets[1]);
  			await game.delayx();
+@@ -15930,6 +15975,247 @@ const skills = {
+ 			},
+ 		},
+ 	},
++	// ======== 魔张角 ========
++	// 【私用补丁】2026-12-04 OL 上线,上游尚未实现,按 OL 文本自写(天启对应表、震寰修改后的济宇由用户提供)。
++	// 文本没写细的地方按这样理解:① “济宇”记录 = 进入弃牌堆的牌的花色与类型,凑齐四种花色或三种类型即算一组,该组记录清空重新累计;
++	// ② 「技能全场最多」含并列;③ 震寰:你定各组先后,组内随机,先选的一组在最上面;④ 闪电判定:黑桃2~9 受到 3 点无来源雷电伤害。
++	oljiyu: {
++		trigger: { global: ["loseAfter", "cardsDiscardAfter", "loseAsyncAfter", "equipAfter"] },
++		forced: true,
++		popup: false,
++		init(player, skill) {
++			if (!player.storage[skill]) {
++				player.storage[skill] = { suits: [], types: [], modified: false };
++			}
++		},
++		isNatureCard(card) {
++			if (card.name == "sha") {
++				return ["fire", "thunder", "ice"].some(nature => game.hasNature(card, nature));
++			}
++			return card.name == "huogong" || card.name == "shandian";
++		},
++		filter(event, player) {
++			return event.getd?.()?.length > 0;
++		},
++		async content(event, trigger, player) {
++			const record = player.storage.oljiyu || (player.storage.oljiyu = { suits: [], types: [], modified: false });
++			let complete = false;
++			for (const card of trigger.getd()) {
++				const suit = get.suit(card, false),
++					type = get.type2(card, false);
++				if (lib.suit.includes(suit)) {
++					record.suits.add(suit);
++				}
++				if (["basic", "trick", "equip"].includes(type)) {
++					record.types.add(type);
++				}
++				if (record.suits.length >= 4) {
++					record.suits = [];
++					complete = true;
++				}
++				if (record.types.length >= 3) {
++					record.types = [];
++					complete = true;
++				}
++			}
++			player.markSkill("oljiyu");
++			if (!complete || player.hasSkill("oljiyu_used")) {
++				return;
++			}
++			const card = get.cardPile(cardx => lib.skill.oljiyu.isNatureCard(cardx), null, "random");
++			if (!card) {
++				return;
++			}
++			player.addTempSkill("oljiyu_used");
++			player.logSkill("oljiyu");
++			await player.gain(card, "gain2");
++		},
++		mark: true,
++		marktext: "济",
++		intro: {
++			name: "济宇",
++			content(storage, player) {
++				if (!storage) {
++					return "无记录";
++				}
++				const suits = storage.suits.map(i => get.translation(i)).join("") || "无",
++					types = storage.types.map(i => get.translation(i)).join("、") || "无";
++				return `已记录花色：${suits}<br>已记录类型：${types}${storage.modified ? "<br>已被〖震寰〗修改" : ""}`;
++			},
++		},
++		group: "oljiyu_damage",
++		subSkill: {
++			used: { charlotte: true },
++			damaged: { charlotte: true },
++			damage: {
++				trigger: { player: "damageBegin4" },
++				forced: true,
++				popup: false,
++				filter(event, player) {
++					return event.num > 0 && !player.hasSkill("oljiyu_damaged");
++				},
++				async content(event, trigger, player) {
++					player.addTempSkill("oljiyu_damaged");
++					const record = player.storage.oljiyu || { suits: [], types: [] };
++					if (record.modified) {
++						player.logSkill("oljiyu");
++						trigger.cancel();
++						game.log(player, "防止了此伤害");
++						const result = await player
++							.judge(card => {
++								if (get.suit(card) === "spade" && get.number(card) > 1 && get.number(card) < 10) {
++									return -5;
++								}
++								return 1;
++							})
++							.set("judge2", result => result.bool === false)
++							.set("judgestr", "闪电")
++							.forResult();
++						if (result.bool === false) {
++							await player.damage(3, "thunder", "nosource");
++						}
++						return;
++					}
++					const num = record.suits.length + record.types.length;
++					if (num <= 0) {
++						return;
++					}
++					const result = await player
++						.chooseTarget(`济宇：令至多${get.cnNumber(num)}名角色各随机获得一张符合“济宇”记录的牌`, [1, num])
++						.set("ai", target => get.attitude(get.player(), target))
++						.forResult();
++					if (!result?.bool || !result.targets?.length) {
++						return;
++					}
++					const targets = result.targets.sortBySeat();
++					player.logSkill("oljiyu", targets);
++					const got = [];
++					for (const target of targets) {
++						const card = get.cardPile2(cardx => !got.includes(cardx) && (record.suits.includes(get.suit(cardx, false)) || record.types.includes(get.type2(cardx, false))), "random");
++						if (card) {
++							got.push(card);
++							await target.gain(card, "gain2");
++						}
++					}
++				},
++			},
++		},
++	},
++	oltianqi: {
++		enable: "phaseUse",
++		derivation: ["dclihuo", "olzuolian", "qingleng", "xinleiji", "olhuoji", "olzhenhuan"],
++		skillMap: { fire: "dclihuo", thunder: "olzuolian", ice: "qingleng", shandian: "xinleiji", huogong: "olhuoji" },
++		getSkill(card, player) {
++			const map = lib.skill.oltianqi.skillMap;
++			const name = get.name(card, player);
++			if (name == "sha") {
++				const nature = ["fire", "thunder", "ice"].find(i => game.hasNature(card, i, player));
++				return nature ? map[nature] : null;
++			}
++			return map[name] || null;
++		},
++		countSkill(player) {
++			return player.getSkills(null, false, false).filter(skill => {
++				const info = get.info(skill);
++				return info && !info.charlotte && lib.translate[skill + "_info"];
++			}).length;
++		},
++		filter(event, player) {
++			return player.hasCard(card => lib.skill.oltianqi.filterCard(card, player), "h");
++		},
++		filterCard(card, player) {
++			return !!lib.skill.oltianqi.getSkill(card, player) && player.canRecast(card);
++		},
++		position: "h",
++		lose: false,
++		discard: false,
++		delay: false,
++		prompt: "重铸一张能造成属性伤害的牌，并获得对应技能",
++		check(card) {
++			const player = get.player();
++			const skill = lib.skill.oltianqi.getSkill(card, player);
++			if (skill && !player.hasSkill(skill, null, false, false)) {
++				return 10 - get.value(card);
++			}
++			return 5 - get.value(card);
++		},
++		async content(event, trigger, player) {
++			const skill = lib.skill.oltianqi.getSkill(event.cards[0], player);
++			await player.recast(event.cards);
++			if (!skill || player.hasSkill(skill, null, false, false)) {
++				return;
++			}
++			await player.addSkills(skill);
++			if (player.hasSkill("olrumo")) {
++				return;
++			}
++			const count = lib.skill.oltianqi.countSkill;
++			const num = count(player);
++			if (game.hasPlayer(current => current != player && count(current) > num)) {
++				return;
++			}
++			player.addSkill("olrumo");
++			game.log(player, "#r入魔");
++			player.popup("入魔", "thunder");
++			await player.addSkills("olzhenhuan");
++		},
++		ai: {
++			order: 9,
++			result: { player: 1 },
++		},
++	},
++	olzhenhuan: {
++		enable: "phaseUse",
++		limited: true,
++		skillAnimation: true,
++		animationColor: "thunder",
++		labels: { heart: "红桃", diamond: "方块", club: "梅花", spade: "黑桃", basic: "基本牌", trick: "锦囊牌", equip: "装备牌" },
++		async content(event, trigger, player) {
++			player.awakenSkill(event.name);
++			const labels = lib.skill.olzhenhuan.labels;
++			const { control: mode } = await player
++				.chooseControl("花色", "类型")
++				.set("prompt", "震寰：把弃牌堆的牌按花色还是按类型分组？")
++				.set("ai", () => "花色")
++				.forResult();
++			const bySuit = mode != "类型";
++			let rest = bySuit ? ["heart", "diamond", "club", "spade"] : ["basic", "trick", "equip"];
++			const order = [];
++			while (rest.length > 1) {
++				const choices = rest.map(i => labels[i]);
++				const { control } = await player
++					.chooseControl(choices)
++					.set("prompt", order.length ? `震寰：已排好 ${order.map(i => labels[i]).join(" → ")}，接下来放哪一组？` : "震寰：哪一组放在牌堆最上面？")
++					.set("ai", () => get.event().controls[0])
++					.forResult();
++				const key = rest[choices.indexOf(control)] || rest[0];
++				order.push(key);
++				rest = rest.filter(i => i != key);
++			}
++			order.push(rest[0]);
++			const cards = Array.from(ui.discardPile.childNodes);
++			const keyOf = card => (bySuit ? get.suit(card, false) : get.type2(card, false));
++			const list = [];
++			for (const key of order) {
++				list.addArray(cards.filter(card => keyOf(card) == key).randomSort());
++			}
++			list.addArray(cards.filter(card => !list.includes(card)).randomSort());
++			game.log(player, "将弃牌堆的牌按", `#y${order.map(i => labels[i]).join(" → ")}`, "的顺序置于牌堆顶（共", get.cnNumber(list.length), "张）");
++			if (list.length) {
++				await game.cardsGotoPile(list.slice().reverse(), "insert");
++			}
++			const record = player.storage.oljiyu || (player.storage.oljiyu = { suits: [], types: [], modified: false });
++			record.modified = true;
++			if (player.hasSkill("oljiyu", null, false, false)) {
++				player.markSkill("oljiyu");
++			}
++			game.log(player, "修改了", "#g【济宇】");
++		},
++		ai: {
++			order: 1,
++			result: { player: 1 },
++		},
++	},
+ };
+ 
+ export default skills;
+diff --git a/apps/core/character/onlyOL/sort.js b/apps/core/character/onlyOL/sort.js
+index dd24585e7..fa138ec5e 100644
+--- a/apps/core/character/onlyOL/sort.js
++++ b/apps/core/character/onlyOL/sort.js
+@@ -15,7 +15,7 @@ const characterSort = {
+ 	onlyOL_sb_daquan: ["ol_sb_dongzhao", "ol_sb_xuyou", "ol_sb_jushou", "ol_sb_yuanshu", "ol_sb_zhangrang"],
+ 	onlyOL_sb_jichu: ["ol_sb_chengyu", "ol_sb_xizhicai"],
+ 	onlyOL_sb_huahao: ["ol_sb_xiaoqiao", "ol_sb_huangyueying", "ol_sb_zhurong"],
+-	onlyOL_demonized: ["dm_simayi", "dm_diaochan", "dm_lvbu", "dm_sunquan", "dm_caocao", "dm_zhangfei"],
++	onlyOL_demonized: ["dm_simayi", "dm_diaochan", "dm_lvbu", "dm_sunquan", "dm_caocao", "dm_zhangfei", "dm_zhangjiao"],
+ 	onlyOL_waitingforsort: [],
+ };
+ 
 diff --git a/apps/core/character/onlyOL/translate.js b/apps/core/character/onlyOL/translate.js
-index 23afeff92..ea55614dc 100644
+index 23afeff92..ecb942486 100644
 --- a/apps/core/character/onlyOL/translate.js
 +++ b/apps/core/character/onlyOL/translate.js
 @@ -4,11 +4,11 @@ const translates = {
@@ -801,7 +1111,22 @@ index 23afeff92..ea55614dc 100644
  	ol_shen_huangzhong: "OL神黄忠",
  	ol_shen_huangzhong_prefix: "OL神",
  	shenyu: "神御",
-@@ -254,7 +254,7 @@ const translates = {
+@@ -72,6 +72,14 @@ const translates = {
+ 	ol_pingkou_info: "回合结束时，你可以对至多X名其他角色各造成1点伤害（X为你本回合跳过的阶段数）。你每以此法造成1次伤害，摸一张牌（每名角色限一次）。",
+ 	dm_zhangfei: "魔张飞",
+ 	dm_zhangfei_prefix: "魔",
++	dm_zhangjiao: "魔张角",
++	dm_zhangjiao_prefix: "魔",
++	oljiyu: "济宇",
++	oljiyu_info: "锁定技，每当弃牌堆凑齐一组花色或类型后，你获得一张能造成属性伤害的牌（每回合限一次）。你每回合首次受到伤害时，令至多X名角色随机获得一张“济宇”记录花色或类型的牌（X为当前“济宇”记录类型、花色数）。",
++	oltianqi: "天启",
++	oltianqi_info: "出牌阶段，你可重铸一张能造成属性伤害的牌，并获得对应技能（火【杀】—〖疠火〗；雷【杀】—〖佐练〗；冰【杀】—〖清冷〗；【闪电】—〖雷击〗；【火攻】—〖火计〗）。若你因此技能全场最多，你入魔，获得〖震寰〗。",
++	olzhenhuan: "震寰",
++	olzhenhuan_info: "限定技，出牌阶段，你可对牌的花色或类型进行排序，然后将弃牌堆的牌根据你的排序按组洗入牌堆顶，然后修改〖济宇〗（后半句改为：你每回合首次受到伤害时，防止此伤害，进行一次【闪电】判定）。",
+ 	olzhuohun: "灼魂",
+ 	olzhuohun_info: `锁定技，你的回合内：你的【闪】均视为【杀】；一名角色的${get.poptip("olzhuohun_hpcolor")}首次变为一个颜色后，你摸一张牌。`,
+ 	olchenshi: "瞋视",
+@@ -254,7 +262,7 @@ const translates = {
  	ol_madai: "OL界马岱",
  	ol_madai_prefix: "OL界",
  	olqianxi: "潜袭",
@@ -810,7 +1135,7 @@ index 23afeff92..ea55614dc 100644
  	ol_sb_yl_luzhi: "OL谋卢植",
  	ol_sb_yl_luzhi_prefix: "OL谋",
  	olsibing: "司兵",
-@@ -413,7 +413,7 @@ const translates = {
+@@ -413,7 +421,7 @@ const translates = {
  	ol_wuguotai: "OL界吴国太",
  	ol_wuguotai_prefix: "OL界",
  	olganlu: "甘露",
@@ -819,7 +1144,7 @@ index 23afeff92..ea55614dc 100644
  	olbuyi: "补益",
  	olbuyi_info: "一名角色进入濒死状态时，你可展示其一张牌。若此牌不为基本牌，则其弃置此牌并回复1点体力。",
  	ol_sb_kongrong: "OL谋孔融",
-@@ -520,7 +520,7 @@ const translates = {
+@@ -520,7 +528,7 @@ const translates = {
  	olchaozheng: "朝争",
  	olchaozheng_info: "①出牌阶段开始时，你可以与所有其他角色议事。若结果为：红色，意见为红色的角色各回复1点体力；黑色，意见为红色的其他角色各失去1点体力。然后你摸X张牌（X为此次议事意见与你相同的角色数且至多为2）。②当你参与的议事展示意见时，你的意见权重+1。",
  	olshenchong: "甚宠",
@@ -828,7 +1153,7 @@ index 23afeff92..ea55614dc 100644
  	oljulian: "聚敛",
  	oljulian_info: "主公技。①其他群势力角色每回合限一次。当其不于摸牌阶段且不因〖聚敛〗摸牌后，其可以摸一张牌。②结束阶段，你可以获得所有其他群势力角色各一张手牌。",
  	olrefeiyang: "飞扬",
-@@ -530,7 +530,7 @@ const translates = {
+@@ -530,7 +538,7 @@ const translates = {
  	olguifu: "诡伏",
  	olguifu_info: "①每轮开始时或当你的体力值变化后，你可以随机从牌堆或弃牌堆获得一张不计入手牌上限的【闪】。②本局游戏中牌或技能直接造成伤害后，你记录此牌名或技能。③每回合每种牌名限一次，你可以将因此技能获得的【闪】当做不计入次数限制的〖诡伏②〗记录过的牌名使用。",
  	olmoubian: "谋变",
@@ -1008,7 +1333,7 @@ index 804290ed1..4bf3dd45d 100644
  		return `${start}阳：${yang}；阴：${yin}${end}`;
  	},
 diff --git a/apps/core/character/sp/skill.js b/apps/core/character/sp/skill.js
-index f0599fa45..dfdb1fa35 100644
+index f0599fa45..28847525c 100644
 --- a/apps/core/character/sp/skill.js
 +++ b/apps/core/character/sp/skill.js
 @@ -463,8 +463,9 @@ const skills = {
@@ -1175,9 +1500,131 @@ index f0599fa45..dfdb1fa35 100644
  		},
  		async cost(event, trigger, player) {
  			event.result = await player
-@@ -7304,60 +7339,100 @@ const skills = {
+@@ -7297,67 +7332,219 @@ const skills = {
+ 					.forResult();
+ 			if (result?.cards) {
+ 				await target.recast(result.cards);
+-				const card = result.cards[0];
+-				if (player.hasUseTarget(card) || (get.info(card).notarget && lib.filter.cardEnabled(card, player))) {
+-					await player.chooseUseTarget({ card, addCount: false });
++				// 【私用补丁】上线版:你可无次数限制使用以此法重铸的牌直到你的下回合开始(测试服是重铸后立刻问一次用不用)。
++				// 做法同〖漫卷〗:牌留在弃牌堆,给蔡贞姬一张影子牌(s 区,如手牌般使用),使用时换回弃牌堆里的真牌;真牌离开弃牌堆则影子牌作废。
++				const cards = result.cards.filter(card => get.position(card, true) == "d");
++				if (cards.length) {
++					const proxies = cards.map(card => {
++						const cardx = ui.create.card();
++						cardx.init(get.cardInfo(card));
++						cardx._cardid = card.cardid;
++						return cardx;
++					});
++					player.directgains(proxies, null, "olkedi");
++					player.addSkill("olkedi_in");
+ 				}
  			}
  		},
++		removeProxy(player, cards) {
++			if (!cards.length) {
++				return;
++			}
++			if (player.isOnline2()) {
++				player.send(
++					function (cards, player) {
++						cards.forEach(i => i.delete());
++						if (player == game.me) {
++							ui.updatehl();
++						}
++					},
++					cards,
++					player
++				);
++			}
++			cards.forEach(i => i.delete());
++			if (player == game.me) {
++				ui.updatehl();
++			}
++		},
++		subSkill: {
++			in: {
++				charlotte: true,
++				onremove(player) {
++					lib.skill.olkedi.removeProxy(
++						player,
++						player.getCards("s", card => card.hasGaintag("olkedi"))
++					);
++				},
++				group: ["olkedi_use", "olkedi_lose", "olkedi_clear"],
++				mod: {
++					cardUsable(card, player) {
++						if (get.itemtype(card) == "card" ? card.hasGaintag("olkedi") : card.cards?.some(i => i.hasGaintag?.("olkedi"))) {
++							return Infinity;
++						}
++					},
++					// 只能「使用」,不能打出
++					cardRespondable(card, player) {
++						if (get.itemtype(card) == "card" ? card.hasGaintag("olkedi") : card.cards?.some(i => i.hasGaintag?.("olkedi"))) {
++							return false;
++						}
++					},
++				},
++			},
++			use: {
++				trigger: { player: "useCardBefore" },
++				charlotte: true,
++				forced: true,
++				popup: false,
++				firstDo: true,
++				filter(event, player) {
++					return event.cards?.some(card => card.hasGaintag?.("olkedi") && card._cardid);
++				},
++				async content(event, trigger, player) {
++					const proxies = trigger.cards.filter(card => card.hasGaintag?.("olkedi") && card._cardid);
++					const pile = Array.from(ui.discardPile.childNodes);
++					const cards = trigger.cards.map(card => {
++						if (!proxies.includes(card)) {
++							return card;
++						}
++						return pile.find(cardx => cardx.cardid == card._cardid) || card;
++					});
++					trigger.cards = cards;
++					trigger.card.cards = cards;
++					trigger.addCount = false;
++					lib.skill.olkedi.removeProxy(player, proxies);
++				},
++			},
++			lose: {
++				trigger: {
++					global: ["gainEnd", "loseAsyncEnd", "addToExpansionEnd", "equipEnd", "addJudgeEnd", "cardsGotoOrderingBegin", "cardsGotoPileBegin", "cardsGotoSpecialBegin"],
++				},
++				charlotte: true,
++				forced: true,
++				popup: false,
++				firstDo: true,
++				filter(event, player) {
++					if (!event.cards?.length) {
++						return false;
++					}
++					const ids = event.cards.map(card => card.cardid);
++					return player.hasCard(card => card.hasGaintag("olkedi") && ids.includes(card._cardid), "s");
++				},
++				async content(event, trigger, player) {
++					const ids = trigger.cards.map(card => card.cardid);
++					lib.skill.olkedi.removeProxy(
++						player,
++						player.getCards("s", card => card.hasGaintag("olkedi") && ids.includes(card._cardid))
++					);
++				},
++			},
++			clear: {
++				trigger: { player: "phaseBegin" },
++				charlotte: true,
++				forced: true,
++				popup: false,
++				firstDo: true,
++				async content(event, trigger, player) {
++					player.removeSkill("olkedi_in");
++				},
++			},
++		},
  	},
 +	// 【私用补丁】2026-12-04 按 OL 上线版重写(测试服版:可选发动、不摸牌、下次濒死回复至 1、期间不能对其他角色用桃)
 +	// 上线版:锁定技，所有角色的【桃】双倍计入手牌上限。结束阶段，你选择一名角色并摸X张牌（X为其手牌中【桃】的数量）。
@@ -1298,7 +1745,7 @@ index f0599fa45..dfdb1fa35 100644
  				},
  			},
  		},
-@@ -13584,9 +13659,16 @@ const skills = {
+@@ -13584,9 +13771,16 @@ const skills = {
  						const num = Math.min(target.hasDisabledSlot() + target.isDamaged() + 1, types.length),
  							selected = [];
  						while (selected.length < num) {
@@ -1316,7 +1763,7 @@ index f0599fa45..dfdb1fa35 100644
  									[
  										[
  											["equip", "恢复一个装备栏"],
-@@ -13597,6 +13679,7 @@ const skills = {
+@@ -13597,6 +13791,7 @@ const skills = {
  									],
  								])
  								.set("forceAuto", true)
@@ -1324,7 +1771,7 @@ index f0599fa45..dfdb1fa35 100644
  								.set("filterButton", button => {
  									const player = get.event().player;
  									if (get.event().selected.includes(button.link)) {
-@@ -19954,30 +20037,37 @@ const skills = {
+@@ -19954,30 +20149,37 @@ const skills = {
  	//OL周群
  	oltianhou: {
  		audio: 2,
@@ -1372,7 +1819,7 @@ index f0599fa45..dfdb1fa35 100644
  					})
  					.forResult();
  				const { moved } = result;
-@@ -19985,53 +20075,20 @@ const skills = {
+@@ -19985,53 +20187,20 @@ const skills = {
  					const [top, hand] = moved;
  					const ordering = top.filter(i => hs.includes(i));
  					const gain = hand.filter(i => cards.includes(i));
@@ -1435,7 +1882,7 @@ index f0599fa45..dfdb1fa35 100644
  			await player.showCards(card, get.translation(player) + "发动了【天候】");
  			const suit = get.suit(card, false),
  				skill = "oltianhou_" + suit;
-@@ -20052,7 +20109,8 @@ const skills = {
+@@ -20052,7 +20221,8 @@ const skills = {
  				if (result.bool && result.targets?.length) {
  					const target = result.targets[0];
  					player.line(target, "green");
@@ -1445,7 +1892,7 @@ index f0599fa45..dfdb1fa35 100644
  					game.broadcastAll(function (bg) {
  						_status.tempBackground = bg;
  						game.updateBackground();
-@@ -20277,17 +20335,21 @@ const skills = {
+@@ -20277,17 +20447,21 @@ const skills = {
  	},
  	olchenshuo: {
  		audio: 2,
@@ -1475,7 +1922,7 @@ index f0599fa45..dfdb1fa35 100644
  					},
  				})
  				.forResult();
-@@ -20305,34 +20367,12 @@ const skills = {
+@@ -20305,34 +20479,12 @@ const skills = {
  			return info.length == get.cardNameLength(card);
  		},
  		async content(event, trigger, player) {
@@ -1514,7 +1961,7 @@ index f0599fa45..dfdb1fa35 100644
  			const cardInfo = {
  				type: get.type2(card, player),
  				suit: get.suit(card, player),
-@@ -20358,12 +20398,8 @@ const skills = {
+@@ -20358,12 +20510,8 @@ const skills = {
  					game.broadcastAll(function () {
  						ui.clear();
  					});
@@ -1528,7 +1975,7 @@ index f0599fa45..dfdb1fa35 100644
  					await player.gain(cards);
  					break;
  				}
-@@ -22374,7 +22410,8 @@ const skills = {
+@@ -22374,7 +22522,8 @@ const skills = {
  			return player.hp > 0;
  		},
  		async content(event, trigger, player) {
@@ -1538,7 +1985,7 @@ index f0599fa45..dfdb1fa35 100644
  			const targets = game.filterPlayer(current => current != player && current.countCards("h") > 0 && player.inRange(current));
  			if (targets.length > 0) {
  				let result;
-@@ -25240,7 +25277,8 @@ const skills = {
+@@ -25240,7 +25389,8 @@ const skills = {
  				var skills = source.getStockSkills("一！", "五！");
  				for (var skill of skills) {
  					var info = get.info(skill);
@@ -1548,7 +1995,7 @@ index f0599fa45..dfdb1fa35 100644
  						return true;
  					}
  				}
-@@ -25264,14 +25302,15 @@ const skills = {
+@@ -25264,14 +25414,15 @@ const skills = {
  				var skills = source.getStockSkills("一！", "五！");
  				for (var skill of skills) {
  					var info = get.info(skill);
@@ -1566,7 +2013,7 @@ index f0599fa45..dfdb1fa35 100644
  					return _status.event.sources.includes(target);
  				})
  				.set("sources", sources)
-@@ -25292,7 +25331,8 @@ const skills = {
+@@ -25292,7 +25443,8 @@ const skills = {
  				let skills = target.getStockSkills("一！", "五！");
  				skills = skills.filter(function (skill) {
  					var info = get.info(skill);
@@ -1576,7 +2023,7 @@ index f0599fa45..dfdb1fa35 100644
  						return true;
  					}
  				});
-@@ -25358,7 +25398,8 @@ const skills = {
+@@ -25358,7 +25510,8 @@ const skills = {
  							if (
  								target.storage[key] &&
  								player.hasHistory("damage", function (evt) {
@@ -1586,7 +2033,7 @@ index f0599fa45..dfdb1fa35 100644
  								})
  							) {
  								for (const skill in target.disabledSkills) {
-@@ -26867,6 +26908,12 @@ const skills = {
+@@ -26867,6 +27020,12 @@ const skills = {
  				player.logSkill("tongxie", targets);
  				player.addTempSkill("tongxie_effect", { player: "phaseBegin" });
  				player.markAuto("tongxie_effect", targets);
@@ -1599,7 +2046,7 @@ index f0599fa45..dfdb1fa35 100644
  				let min = player.countCards("h"),
  					min_player = player;
  				for (const i of targets) {
-@@ -26893,7 +26940,14 @@ const skills = {
+@@ -26893,7 +27052,14 @@ const skills = {
  				audio: "tongxie",
  				charlotte: true,
  				trigger: { global: "useCardAfter" },
@@ -1615,7 +2062,7 @@ index f0599fa45..dfdb1fa35 100644
  				forced: true,
  				popup: false,
  				filter(event, player) {
-@@ -27041,6 +27095,11 @@ const skills = {
+@@ -27041,6 +27207,11 @@ const skills = {
  				},
  			},
  			count2: { charlotte: true },
@@ -1627,7 +2074,7 @@ index f0599fa45..dfdb1fa35 100644
  		},
  	},
  	//群马超
-@@ -28228,10 +28287,8 @@ const skills = {
+@@ -28228,10 +28399,8 @@ const skills = {
  			gain: {
  				charlotte: true,
  				audio: "qiaoli",
@@ -1640,7 +2087,7 @@ index f0599fa45..dfdb1fa35 100644
  				forced: true,
  				async content(event, trigger, player) {
  					player.removeSkill(event.name);
-@@ -28253,11 +28310,15 @@ const skills = {
+@@ -28253,11 +28422,15 @@ const skills = {
  		audio: 2,
  		trigger: { target: "useCardToTarget" },
  		filter(event, player) {
@@ -1657,7 +2104,7 @@ index f0599fa45..dfdb1fa35 100644
  			return player != event.player && player.countCards("h") > 0;
  		},
  		usable: 1,
-@@ -30195,7 +30256,8 @@ const skills = {
+@@ -30195,7 +30368,8 @@ const skills = {
  					if (!list.length) {
  						return 0;
  					}
@@ -1667,7 +2114,7 @@ index f0599fa45..dfdb1fa35 100644
  				})
  				.forResult();
  			if (result.bool) {
-@@ -30250,10 +30312,12 @@ const skills = {
+@@ -30250,10 +30424,12 @@ const skills = {
  					event.stopped = true;
  				}
  				if (event.target.isIn() && event.count > 0) {
@@ -1682,7 +2129,7 @@ index f0599fa45..dfdb1fa35 100644
  						if (!event.target.storage.oljuanxia_counter) {
  							event.target.storage.oljuanxia_counter = {};
  						}
-@@ -30268,7 +30332,8 @@ const skills = {
+@@ -30268,7 +30444,8 @@ const skills = {
  		},
  		subSkill: {
  			counter: {
@@ -1692,7 +2139,7 @@ index f0599fa45..dfdb1fa35 100644
  				forced: true,
  				charlotte: true,
  				onremove: true,
-@@ -39300,7 +39365,8 @@ const skills = {
+@@ -39300,7 +39477,8 @@ const skills = {
  			}
  		},
  		filter(event, player) {
@@ -1702,7 +2149,7 @@ index f0599fa45..dfdb1fa35 100644
  		},
  		onremove(player, skill) {
  			var cards = player.getExpansions(skill);
-@@ -39381,7 +39447,8 @@ const skills = {
+@@ -39381,7 +39559,8 @@ const skills = {
  			if (result.bool) {
  				event.cardname = result.links[0][2];
  				player.logSkill("shefu");
@@ -1712,7 +2159,7 @@ index f0599fa45..dfdb1fa35 100644
  				if (result2.bool) {
  					const card = result2.cards[0];
  					event.card = card;
-@@ -39480,11 +39547,9 @@ const skills = {
+@@ -39480,11 +39659,9 @@ const skills = {
  						}
  					}
  				}
@@ -1725,7 +2172,7 @@ index f0599fa45..dfdb1fa35 100644
  				if (loseNext) {
  					await loseNext;
  				}
-@@ -45569,6 +45634,10 @@ const skills = {
+@@ -45569,6 +45746,10 @@ const skills = {
  			return game.hasPlayer(current => get.info("songci").filterTarget(null, player, current));
  		},
  		filterTarget(card, player, target) {
@@ -1736,7 +2183,7 @@ index f0599fa45..dfdb1fa35 100644
  			return !player.getStorage("songci").includes(target);
  		},
  		logAudio(event, player) {
-@@ -45601,22 +45670,7 @@ const skills = {
+@@ -45601,22 +45782,7 @@ const skills = {
  				},
  			},
  		},
@@ -1760,7 +2207,7 @@ index f0599fa45..dfdb1fa35 100644
  	},
  	baobian: {
  		trigger: { player: ["phaseBefore", "changeHp"] },
-@@ -46458,17 +46512,10 @@ const skills = {
+@@ -46458,17 +46624,10 @@ const skills = {
  						}
  						case 2: {
  							player.line(trigger.player, "green");
@@ -1781,7 +2228,7 @@ index f0599fa45..dfdb1fa35 100644
  							}
  							break;
  						}
-@@ -47232,7 +47279,32 @@ const skills = {
+@@ -47232,7 +47391,32 @@ const skills = {
  		frequent: true,
  		async content(event, trigger, player) {
  			const num = lib.suit.filter(suit => player.hasMark(`xinfu_falu_${suit}`)).length;
@@ -1815,7 +2262,7 @@ index f0599fa45..dfdb1fa35 100644
  		},
  		ai: { combo: "xinfu_falu" },
  	},
-@@ -47357,16 +47429,17 @@ const skills = {
+@@ -47357,16 +47541,17 @@ const skills = {
  			club: {
  				audio: "xinfu_zhenyi",
  				enable: "chooseToUse",
@@ -1837,7 +2284,7 @@ index f0599fa45..dfdb1fa35 100644
  				check(card) {
  					return 15 - get.value(card);
  				},
-@@ -47392,12 +47465,21 @@ const skills = {
+@@ -47392,12 +47577,21 @@ const skills = {
  					});
  				},
  				prompt2(event) {
