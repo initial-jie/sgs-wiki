@@ -3058,11 +3058,13 @@ function viewXlyTool(x){
   const names=ts.names||XLY_ALL, seen=ts.seen||[], removed=ts.removed||[], all=names.every(n=>seen.includes(n));
   let h=`<div class="card"><h2>谢灵毓 · 元嫡<span class="tag">牌名组 ${names.length}/3 · 全公开</span></h2>`;
   h+=`<div style="border:1px solid var(--line);border-radius:6px;padding:8px 10px;background:rgba(255,252,244,.6)"><div style="font-weight:700;margin-bottom:3px">元嫡 <span class="stag stag-lock">锁定技</span>${removed.length?`<span class="hint" style="margin:0 0 0 6px">已移除:${removed.map(n=>"【"+n+"】").join("")}</span>`:""}</div><div style="font-size:13px">${esc(xlySkillText(names))}</div></div>`;
-  h+=`<div class="hint" style="margin:8px 0 4px">本回合已进入弃牌堆的牌名(勾完一组就摸一张):</div><div class="row" style="gap:6px">`
+  h+=`<div class="hint" style="margin:8px 0 4px">已进入过弃牌堆的牌名(<b>跨回合累计</b>,勾完一组就摸一张并清空重计,每回合至多摸一次):</div><div class="row" style="gap:6px">`
     +names.map(n=>`<button class="pick ${seen.includes(n)?"sel":""}" data-xlymark="${n}" style="padding:8px 14px;font-weight:700"${iAm?"":" disabled"}>${n}${seen.includes(n)?" ✓":""}</button>`).join("")+`</div>`;
-  if(all) h+=`<div style="margin-top:6px;font-weight:700;color:var(--seal)">✦ ${names.map(n=>"【"+n+"】").join("")}均已进入弃牌堆 → 摸一张牌${ts.drawn?"":""}</div>`;
+  if(ts.drawn) h+=`<div style="margin-top:6px;font-weight:700;color:var(--seal)">✦ 本回合已集齐过一组 → 摸一张牌(每回合限一次)</div>`;
+  if(all&&ts.drawn) h+=`<div class="hint" style="margin-top:4px">牌名又集齐了,但本回合已摸过:留到之后的回合,再有组内的牌进入弃牌堆时摸。</div>`;
+  if(all&&!ts.drawn) h+=`<div style="margin-top:6px"><span style="font-weight:700;color:var(--seal)">✦ 牌名已集齐</span>${iAm?` <button data-xlyclaim="1" style="font-size:12px;margin-left:6px">又有组内的牌进入弃牌堆 → 摸一张</button>`:`<span class="hint" style="margin:0 0 0 6px">再有组内的牌进入弃牌堆时摸一张</span>`}</div>`;
   if(iAm){
-    h+=`<div class="row" style="margin-top:10px;gap:6px"><button class="ghost" data-xlyturn="1" style="font-size:12px">新回合(清空勾选)</button><span class="grow"></span>`
+    h+=`<div class="row" style="margin-top:10px;gap:6px"><button class="ghost" data-xlyturn="1" style="font-size:12px">新回合(勾选保留)</button><span class="grow"></span>`
       +(names.length>1?`<button data-xlyrm="1" style="font-size:12px;border-color:var(--seal);color:var(--seal)">移除一个牌名…</button>`:"")+`</div>`;
     if(removed.length) h+=`<div class="row" style="margin-top:6px;gap:6px"><span class="hint" style="margin:0">纠错放回:</span>`+removed.map(n=>`<button class="ghost" data-xlyback="${n}" style="font-size:12px">【${n}】</button>`).join("")+`</div>`;
     h+=`<div class="hint" style="margin-top:8px">移除条件:本组里有牌<b>不是因使用</b>进入弃牌堆(被弃置/被拆等)且组内剩余牌名多于一个,自己判定后点「移除」。</div>`;
@@ -3075,6 +3077,7 @@ function bindXly(x,q){
   const X=x.seatNo, act=(o)=>send({type:"action",targetSeat:X,bySeat:X,toolAction:o});
   q("[data-xlymark]").forEach(b=>b.onclick=()=>act({type:"ydMark",name:b.dataset.xlymark}));
   q("[data-xlyturn]").forEach(b=>b.onclick=()=>act({type:"newTurn"}));
+  q("[data-xlyclaim]").forEach(b=>b.onclick=()=>act({type:"ydClaim"}));
   q("[data-xlyback]").forEach(b=>b.onclick=()=>{if(confirm("把【"+b.dataset.xlyback+"】放回牌名组?(纠错)"))act({type:"ydRestore",name:b.dataset.xlyback});});
   q("[data-xlyrm]").forEach(b=>b.onclick=()=>{
     const names=((x.toolState||{}).names)||XLY_ALL;

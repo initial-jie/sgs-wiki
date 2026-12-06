@@ -443,7 +443,7 @@ export function initToolState(generalId) {
   if (generalId === "shenzhangjiao")
     return { huang: 0, lastDraw: null, hist: [], log: [] }; // 异兆计数:huang=「黄」标记数;lastDraw=最近一次是否摸牌;hist=[{rank,prev}] 供撤销
   if (generalId === "xielingyu")
-    return { names: ["杀", "闪", "桃"], seen: [], removed: [], drawn: false, log: [] }; // 元嫡:names=当前牌名组;seen=本回合已进入弃牌堆的牌名;removed=已移除;drawn=本回合已触发摸牌
+    return { names: ["杀", "闪", "桃"], seen: [], removed: [], drawn: false, log: [] }; // 元嫡:names=当前牌名组;seen=已进入过弃牌堆的牌名(**跨回合累计**,摸牌后清空重计);removed=已移除;drawn=本回合已触发摸牌(每回合限一次)
   if (generalId === "wangmingshan")
     return { round: 1, usedRanks: [], usedBasics: [], lastRank: null, lastDiff: null, log: [] }; // 剩墨台账:usedRanks=已选过的点数(A~K)、usedBasics=已用过的基本牌;弹雀:lastRank=上一张使用牌的点数(跨回合保留,剩墨印牌无点数需清空)、lastDiff=最近一次算出的 X
   if (generalId === "xurong")
@@ -1261,7 +1261,8 @@ export class RoomCore extends RoomBase {
       return { error: "UNKNOWN_ACTION" };
     }
 
-    // ───────── 谢灵毓:元嫡 牌名组台账(全公开)。每回合勾「已进入弃牌堆」的牌名,组内全勾 → 摸一张;
+    // ───────── 谢灵毓:元嫡 牌名组台账(全公开)。勾「已进入过弃牌堆」的牌名,**跨回合累计**(用户 2026-12-05 更正:第一回合进了杀闪、
+    // 第二回合进了桃 → 第二回合摸牌),组内全勾 → 摸一张并清空重计;每回合至多摸一次(drawn),本回合摸过之后又集齐的留到之后的回合(ydClaim);
     // 之后若满足条件可移除一个牌名(组剩 >1 时),技能描述随之改写(客户端按 names 生成) ─────────
     if (target.general === "xielingyu") {
       const xSeat = targetSeat;
@@ -1269,14 +1270,23 @@ export class RoomCore extends RoomBase {
       if (!ts.names) ts.names = ["杀", "闪", "桃"];
       if (!ts.seen) ts.seen = []; if (!ts.removed) ts.removed = [];
       const nm = String(toolAction.name || "");
-      if (t === "ydMark") { // 勾/取消 本回合该牌名已进入弃牌堆
+      const xlyDraw = () => { ts.drawn = true; ts.seen = []; this._log(ts, `【${ts.names.join("】【")}】均已进入过弃牌堆 → 摸一张(记录清空,重新累计)`); };
+      if (t === "ydMark") { // 勾/取消 该牌名已进入过弃牌堆(跨回合保留)
         if (!isXly) return { error: "NOT_XLY_ACTION" };
         if (!ts.names.includes(nm)) return { error: "BAD_NAME" };
         if (ts.seen.includes(nm)) ts.seen = ts.seen.filter((x) => x !== nm);
         else ts.seen.push(nm);
         const all = ts.names.every((x) => ts.seen.includes(x));
-        if (all && !ts.drawn) { ts.drawn = true; this._log(ts, `本回合【${ts.names.join("】【")}】均已进入弃牌堆 → 摸一张`); }
-        return { ok: true, all };
+        const drew = all && !ts.drawn;
+        if (drew) xlyDraw();
+        return { ok: true, all, drew };
+      }
+      if (t === "ydClaim") { // 已集齐但当时本回合摸过了 → 之后的回合再有组内的牌进入弃牌堆时摸一张
+        if (!isXly) return { error: "NOT_XLY_ACTION" };
+        if (ts.drawn) return { error: "DRAWN_THIS_TURN" };
+        if (!ts.names.every((x) => ts.seen.includes(x))) return { error: "NOT_ALL" };
+        xlyDraw();
+        return { ok: true, drew: true };
       }
       if (t === "ydRemove") { // 移除一个牌名(组内须剩 >1)
         if (!isXly) return { error: "NOT_XLY_ACTION" };
@@ -1293,7 +1303,7 @@ export class RoomCore extends RoomBase {
         this._log(ts, `放回牌名【${nm}】(纠错),现为【${ts.names.join("】【")}】`);
         return { ok: true };
       }
-      if (t === "newTurn") { if (!isXly) return { error: "NOT_XLY_ACTION" }; ts.seen = []; ts.drawn = false; this._log(ts, "新回合:清空本回合勾选"); return { ok: true }; }
+      if (t === "newTurn") { if (!isXly) return { error: "NOT_XLY_ACTION" }; ts.drawn = false; this._log(ts, "新回合:本回合可再摸一次(已勾的牌名保留)"); return { ok: true }; }
       if (t === "resetGame") { if (!isXly) return { error: "NOT_XLY_ACTION" }; target.toolState = initToolState(target.general); return { ok: true, reset: true }; }
       return { error: "UNKNOWN_ACTION" };
     }

@@ -2519,7 +2519,7 @@ index c6516e68b..f10deef98 100644
  	dc_yangbiao: {
  		sex: "male",
 diff --git a/apps/core/character/xianding/skill.js b/apps/core/character/xianding/skill.js
-index b905cc5ab..b1534bba9 100644
+index b905cc5ab..845b8f8c6 100644
 --- a/apps/core/character/xianding/skill.js
 +++ b/apps/core/character/xianding/skill.js
 @@ -7531,8 +7531,9 @@ const skills = {
@@ -2549,80 +2549,89 @@ index b905cc5ab..b1534bba9 100644
  			}
  		},
  		mod: {
-@@ -35678,6 +35675,186 @@ const skills = {
+@@ -35678,6 +35675,198 @@ const skills = {
  			},
  		},
  	},
 +	//OL谢灵毓
 +	// 【私用补丁】按 OL 原文:新写 OL 版〖元嫡〗——牌名组(初始【杀】【闪】【桃】)内的牌名本回合均进入过弃牌堆后摸一张牌(每回合限一次);其中有牌不因使用进入弃牌堆且牌名数大于一,则移除一个牌名
++	// 2026-12-05 用户实战更正:牌名的记录是**跨回合累计**的(第一回合进了【杀】【闪】、第二回合进了【桃】→ 第二回合摸牌),
++	// 「每回合首次」只是每回合至多摸一次;摸牌后记录清空重新累计。此前写成了「本回合内三个牌名都进过弃牌堆」。
 +	olyuandi: {
 +		audio: "dcyuandi",
 +		trigger: { global: ["loseAfter", "cardsDiscardAfter", "loseAsyncAfter", "equipAfter"] },
 +		forced: true,
-+		usable: 1,
++		popup: false,
 +		init(player, skill) {
 +			if (!Array.isArray(player.storage[skill])) {
 +				player.storage[skill] = ["sha", "shan", "tao"];
++			}
++			if (!player.storage[skill + "_seen"]) {
++				player.storage[skill + "_seen"] = { names: [], notUse: false };
 +			}
 +		},
 +		mark: true,
 +		marktext: "嫡",
 +		intro: {
 +			name: "元嫡",
-+			content(storage) {
++			content(storage, player) {
 +				if (!Array.isArray(storage) || !storage.length) {
 +					return "当前没有牌名";
 +				}
-+				return `当前牌名组：${storage.map(name => `【${get.translation(name)}】`).join("")}`;
++				const seen = player.storage.olyuandi_seen?.names || [];
++				const str = seen.length ? seen.map(name => `【${get.translation(name)}】`).join("") : "无";
++				return `当前牌名组：${storage.map(name => `【${get.translation(name)}】`).join("")}<br>已进入过弃牌堆：${str}`;
 +			},
 +		},
-+		//统计本回合进入过弃牌堆的、牌名在names内的牌：entered为已进入过的牌名，notUse为其中是否有牌不因使用进入弃牌堆
-+		getDiscarded(names) {
-+			const entered = [];
-+			let notUse = false;
-+			game.getGlobalHistory("cardMove", evt => {
-+				let useEvent = null;
-+				if (evt.name === "lose") {
-+					if (evt.position !== ui.discardPile) {
-+						return false;
-+					}
-+				} else if (evt.name === "cardsDiscard") {
-+					const evtx = evt.getParent();
-+					if (evtx?.name === "orderingDiscard" && evtx.relatedEvent?.name === "useCard") {
-+						useEvent = evtx.relatedEvent;
-+					}
-+				} else {
-+					return false;
-+				}
-+				for (const card of evt.cards) {
-+					const name = get.name(card, false);
-+					if (!names.includes(name)) {
-+						continue;
-+					}
-+					entered.add(name);
-+					if (!useEvent || !useEvent.cards?.includes(card)) {
-+						notUse = true;
-+					}
-+				}
-+				return false;
-+			});
-+			return { entered, notUse };
++		//把记录同步给各客户端（标记里要显示）
++		syncSeen(player) {
++			game.broadcastAll(
++				function (player, seen) {
++					player.storage.olyuandi_seen = seen;
++				},
++				player,
++				player.storage.olyuandi_seen
++			);
 +		},
 +		filter(event, player) {
 +			const names = player.getStorage("olyuandi");
 +			if (!names.length) {
 +				return false;
 +			}
-+			const cards = event.getd?.();
-+			if (!cards?.some(card => names.includes(get.name(card, false)))) {
-+				return false;
-+			}
-+			const { entered } = get.info("olyuandi").getDiscarded(names);
-+			return names.every(name => entered.includes(name));
++			return event.getd?.()?.some(card => names.includes(get.name(card, false)));
 +		},
 +		async content(event, trigger, player) {
-+			const names = player.getStorage(event.name).slice();
-+			const { notUse } = get.info(event.name).getDiscarded(names);
++			const names = player.getStorage("olyuandi").slice();
++			const seen = player.storage.olyuandi_seen || (player.storage.olyuandi_seen = { names: [], notUse: false });
++			//本次进入弃牌堆是否因使用
++			let useEvent = null;
++			if (trigger.name === "cardsDiscard") {
++				const evtx = trigger.getParent();
++				if (evtx?.name === "orderingDiscard" && evtx.relatedEvent?.name === "useCard") {
++					useEvent = evtx.relatedEvent;
++				}
++			}
++			for (const card of trigger.getd()) {
++				const name = get.name(card, false);
++				if (!names.includes(name)) {
++					continue;
++				}
++				seen.names.add(name);
++				if (!useEvent || !useEvent.cards?.includes(card)) {
++					seen.notUse = true;
++				}
++			}
++			seen.names = seen.names.filter(name => names.includes(name));
++			if (!names.every(name => seen.names.includes(name)) || player.hasSkill("olyuandi_used")) {
++				get.info("olyuandi").syncSeen(player);
++				return;
++			}
++			player.addTempSkill("olyuandi_used");
++			const notUse = seen.notUse;
++			seen.names = [];
++			seen.notUse = false;
++			get.info("olyuandi").syncSeen(player);
++			player.logSkill("olyuandi");
 +			await player.draw();
 +			if (!notUse || names.length <= 1) {
 +				return;
@@ -2637,8 +2646,11 @@ index b905cc5ab..b1534bba9 100644
 +			if (!result?.bool || !name) {
 +				return;
 +			}
-+			player.unmarkAuto(event.name, [name]);
++			player.unmarkAuto("olyuandi", [name]);
 +			game.log(player, "从〖元嫡〗的牌名组中移除了", `#y【${get.translation(name)}】`);
++		},
++		subSkill: {
++			used: { charlotte: true },
 +		},
 +	},
 +	// 【私用补丁】按 OL 原文:新写 OL 版〖心幽〗——出牌阶段限一次,弃置任意张基本牌后摸一张牌并重复(再弃再摸),直到摸到未弃置过牌名的基本牌,至多摸五张,所摸的牌本回合不计入手牌上限
@@ -2736,7 +2748,7 @@ index b905cc5ab..b1534bba9 100644
  	//笮融
  	dccansi: {
  		audio: 2,
-@@ -45136,9 +45313,7 @@ const skills = {
+@@ -45136,9 +45325,7 @@ const skills = {
  			if (!event.targets || event.targets.length !== 1 || event.player === event.target) {
  				return false;
  			}
@@ -2747,7 +2759,7 @@ index b905cc5ab..b1534bba9 100644
  			if (name === "useCardToPlayered") {
  				if (!event.cards.filterInD().length) {
  					return false;
-@@ -45162,7 +45337,8 @@ const skills = {
+@@ -45162,7 +45349,8 @@ const skills = {
  			} else {
  				target = trigger.targets[0];
  				prompt = `弃置一张牌，并获得${get.translation(trigger.cards.filterInD())}`;
@@ -2758,7 +2770,7 @@ index b905cc5ab..b1534bba9 100644
  			next.set("prompt", get.prompt(event.skill, target));
  			next.set("prompt2", prompt);
 diff --git a/apps/core/character/xianding/translate.js b/apps/core/character/xianding/translate.js
-index 2b68dbcb8..167e86970 100644
+index 2b68dbcb8..03851bff6 100644
 --- a/apps/core/character/xianding/translate.js
 +++ b/apps/core/character/xianding/translate.js
 @@ -199,7 +199,7 @@ const translates = {
@@ -2784,7 +2796,7 @@ index 2b68dbcb8..167e86970 100644
  	dcxinyou: "心幽",
  	dcxinyou_info: "出牌阶段限一次。你可以将体力回复至上限并将手牌补至体力上限。若你以此法：获得了至少三张牌，你于结束阶段失去1点体力；回复了体力，你于结束阶段弃置一张牌。",
 +	olyuandi: "元嫡",
-+	olyuandi_info: "锁定技。每回合限一次，当你的牌名组（初始为【杀】【闪】【桃】）中的所有牌名于本回合均有牌进入过弃牌堆后，你摸一张牌。然后若这些牌中有不因使用而进入弃牌堆的牌，且牌名组中的牌名数大于1，你从牌名组中移除一个牌名。",
++	olyuandi_info: "锁定技。每回合限一次，当你的牌名组（初始为【杀】【闪】【桃】）中的所有牌名均有牌进入过弃牌堆后（跨回合累计，摸牌后重新累计），你摸一张牌。然后若这些牌中有不因使用而进入弃牌堆的牌，且牌名组中的牌名数大于1，你从牌名组中移除一个牌名。",
 +	olxinyou: "心幽",
 +	olxinyou_info: "出牌阶段限一次。你可以弃置任意张基本牌，然后摸一张牌，并重复此流程（可以再弃置任意张基本牌，然后摸一张牌），直到你以此法摸到的牌是你本次发动未弃置过牌名的基本牌（至多摸五张，以此法获得的牌本回合不计入手牌上限）。",
 +	olxinyou_effect: "心幽",
