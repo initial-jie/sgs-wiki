@@ -890,7 +890,8 @@ const surrenderBlind = player => _status.mode === "shixin" && !_status.shixinRev
 // 真人且连着线(房主自己 / 单机的自己算真人);电脑和掉线的不用问
 const surrenderHuman = player => (player === game.me ? true : typeof player.isOnline === "function" && player.isOnline());
 // 注意:客人端的 _status.waitingForPlayer 开局后也一直是 true,不能拿来判断;有人的回合开始过就算在局里
-const surrenderInGame = () => !!(ui.arena && game.me && game.players && game.players.length > 1 && !_status.over && (_status.currentPhase || game.phaseNumber > 0));
+// 断线重连回来的客人端在下一个回合开始前 currentPhase / phaseNumber 都是空的,但 _status.gameStarted 为真且所有人都已亮出武将
+const surrenderInGame = () => !!(ui.arena && game.me && game.players && game.players.length > 1 && !_status.over && (_status.currentPhase || game.phaseNumber > 0 || (_status.gameStarted && game.players.every(current => current.name1))));
 
 function surrenderTell(player, type, ...args) {
 	if (!player) return;
@@ -1133,6 +1134,179 @@ function refreshSurrenderButton() {
 }
 setInterval(refreshSurrenderButton, 1000);
 lib.sgsFriends = Object.assign(lib.sgsFriends || {}, { surrenderCamp, surrenderRequest, surrenderVote });
+
+// ---------------------------------------------------------------------------------------------
+// ⑪ 手牌速览(用户 2026-12-05):鼠标移到别人的手牌数角标上,弹出他的手牌——你已经知道的牌(明置的、展示过的、
+//    明着获得的、你观看过的…)显示牌面,其余只显示牌背。触屏上是点一下角标。
+//    「谁知道哪张牌」引擎本来就在记(card._knowers,给电脑出牌用),但只在房主端:这里把它同步给各客户端。
+//    (无名杀的联机本来就把所有人的手牌内容发给了每个客户端,所以同步「谁知道」不多泄露什么。)
+// ---------------------------------------------------------------------------------------------
+const handPeekDirty = new Set();
+let handPeekFlushTimer = null;
+const handPeekPack = cards => [cards, cards.map(card => (Array.isArray(card._knowers) && card._knowers.length ? card._knowers.slice() : 0))];
+// 发到客户端执行,必须自包含
+const handPeekApply = function (cards, list) {
+	for (let i = 0; i < cards.length; i++) {
+		const card = cards[i];
+		if (!card) continue;
+		if (list[i]) card._knowers = list[i];
+		else delete card._knowers;
+	}
+};
+function handPeekFlush() {
+	handPeekFlushTimer = null;
+	const cards = Array.from(handPeekDirty).filter(card => card && card.cardid);
+	handPeekDirty.clear();
+	if (!cards.length || game.online || !_status.connectMode) return;
+	try {
+		game.broadcast(handPeekApply, ...handPeekPack(cards));
+	} catch (e) { /* 同步失败只影响显示 */ }
+}
+function handPeekMark(card) {
+	if (game.online || !_status.connectMode) return;
+	handPeekDirty.add(card);
+	if (!handPeekFlushTimer) handPeekFlushTimer = setTimeout(handPeekFlush, 150);
+}
+(function hookKnowers() {
+	const proto = lib.element && lib.element.Card && lib.element.Card.prototype;
+	if (!proto || proto._sgsKnowHooked) return;
+	proto._sgsKnowHooked = true;
+	for (const name of ["addKnower", "removeKnower", "clearKnowers"]) {
+		const orig = proto[name];
+		if (typeof orig !== "function") continue;
+		proto[name] = function (...args) {
+			const had = !!this._knowers;
+			const result = orig.apply(this, args);
+			if (had || this._knowers) handPeekMark(this);
+			return result;
+		};
+	}
+})();
+// 客户端刚进局 / 重连后要一份全量
+lib.message.server.sgsKnowSync = function () {
+	if (game.online) return;
+	const cards = [];
+	for (const player of game.players) {
+		cards.push(...player.getCards("h").filter(card => card._knowers && card.cardid));
+	}
+	if (cards.length) this.send(handPeekApply, ...handPeekPack(cards));
+};
+let handPeekSynced = false;
+setInterval(() => {
+	try {
+		if (game.online && !handPeekSynced && surrenderInGame()) {
+			handPeekSynced = true;
+			game.send("sgsKnowSync");
+		}
+	} catch (e) { /* 同上 */ }
+}, 2000);
+
+const handPeekKnown = card => {
+	if (get.is.shownCard(card)) return true;
+	if (game.observe || !game.me) return !!(card._knowers && card._knowers.includes("everyone"));
+	return card.isKnownBy(game.me);
+};
+/** 事件目标是不是别人的手牌数角标;是则返回 [角标, 角色] */
+function handPeekTarget(target) {
+	const badge = target && target.closest && target.closest(".player > .count");
+	const player = badge && badge.parentNode;
+	if (!player || player === game.me || typeof player.getCards !== "function" || player.classList.contains("dead") || !surrenderInGame()) {
+		return null;
+	}
+	return [badge, player];
+}
+(() => {
+	// 弹窗里的牌缩小显示,一行能放六张左右
+	const style = document.createElement("style");
+	style.textContent = ".sgs-handpeek .buttons{zoom:.6}.sgs-handpeek .content{padding-bottom:4px}";
+	document.head.appendChild(style);
+})();
+let handPeekState = null; // { badge, player, dialog, sign, timer }
+function handPeekHide() {
+	if (!handPeekState) return;
+	clearInterval(handPeekState.timer);
+	clearTimeout(handPeekState.autoHide);
+	if (handPeekState.dialog) handPeekState.dialog.remove();
+	handPeekState = null;
+}
+function handPeekRender() {
+	const state = handPeekState;
+	if (!state) return;
+	const cards = state.player.getCards("h");
+	const known = cards.filter(handPeekKnown);
+	const unknown = cards.filter(card => !known.includes(card));
+	const sign = known.map(card => card.cardid).join(",") + "|" + unknown.length;
+	if (sign === state.sign && state.dialog) return;
+	state.sign = sign;
+	if (state.dialog) state.dialog.remove();
+	const dialog = ui.create.dialog("hidden");
+	dialog.classList.add("popped", "static", "sgs-handpeek");
+	dialog.add(`<div class="text center">${get.translation(state.player)}的手牌：共 ${cards.length} 张，你已知 ${known.length} 张</div>`);
+	if (known.length) dialog.addSmall([known, "card"], true);
+	if (unknown.length) dialog.addSmall([unknown, "blank"], true);
+	const width = 320;
+	dialog.style.cssText += `;width:${width}px;pointer-events:none;z-index:1000;transition:none`;
+	ui.window.appendChild(dialog);
+	dialog.style.height = Math.min(dialog.content.scrollHeight, ui.window.offsetHeight - 40) + "px";
+	// 定位:页面可能整体缩放,换算成 ui.window 里的坐标;角标在上半屏就弹在下面,否则弹在上面
+	const wr = ui.window.getBoundingClientRect();
+	const br = state.badge.getBoundingClientRect();
+	const ratio = wr.width ? ui.window.offsetWidth / wr.width : 1;
+	const cx = (br.left + br.width / 2 - wr.left) * ratio;
+	const top = (br.top - wr.top) * ratio;
+	const bottom = (br.bottom - wr.top) * ratio;
+	const height = dialog.offsetHeight;
+	let left = Math.max(8, Math.min(cx - width / 2, ui.window.offsetWidth - width - 8));
+	let y = top < ui.window.offsetHeight / 2 ? bottom + 8 : top - height - 8;
+	y = Math.max(8, Math.min(y, ui.window.offsetHeight - height - 8));
+	dialog.style.left = left + "px";
+	dialog.style.top = y + "px";
+	state.dialog = dialog;
+}
+function handPeekShow(badge, player, autoHideMs) {
+	if (handPeekState && handPeekState.badge === badge) {
+		clearTimeout(handPeekState.autoHide);
+	} else {
+		handPeekHide();
+		handPeekState = { badge, player, dialog: null, sign: null, timer: null, autoHide: null };
+		// 开着的时候手牌 / 已知情况变了就重画
+		handPeekState.timer = setInterval(() => {
+			try {
+				if (!handPeekState || !handPeekState.badge.isConnected || _status.over) return handPeekHide();
+				handPeekRender();
+			} catch (e) { handPeekHide(); }
+		}, 500);
+	}
+	try {
+		handPeekRender();
+	} catch (e) {
+		handPeekHide();
+		return;
+	}
+	if (autoHideMs) handPeekState.autoHide = setTimeout(handPeekHide, autoHideMs);
+}
+document.addEventListener("mouseover", e => {
+	if (lib.config && lib.config.touchscreen) return;
+	const hit = handPeekTarget(e.target);
+	if (hit) handPeekShow(hit[0], hit[1]);
+});
+document.addEventListener("mouseout", e => {
+	if (!handPeekState || (lib.config && lib.config.touchscreen)) return;
+	const badge = handPeekState.badge;
+	if (badge.contains(e.target) && !badge.contains(e.relatedTarget)) handPeekHide();
+});
+// 触屏:点角标弹出(4 秒后或点别处收起);在捕获阶段拦下,免得同时被当成点选这名角色
+document.addEventListener(
+	"touchend",
+	e => {
+		const hit = handPeekTarget(e.target);
+		if (!hit) return handPeekHide();
+		e.preventDefault();
+		e.stopPropagation();
+		handPeekShow(hit[0], hit[1], 4000);
+	},
+	true
+);
 
 game.import("play", function () {
 	return {
