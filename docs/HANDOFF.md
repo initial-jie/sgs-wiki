@@ -169,6 +169,12 @@ One Night Ultimate Werewolf 房间,借鉴 Bezier Games 官方 app《Werewolf》�
   - 规则:击杀真实同阵营 → `modedDiscard` 全部牌;主帅 +1 血上限(占 zhu 位的那位在联机 >4 人路径会先吃标准主公 +1,单将时按 `maxHp > get.infoMaxHp(原上限)` 判断已加过);`checkResult`:龙内鬼死=龙军胜,虎内鬼死=虎军胜(主帅死不结束);`realAttitude` 按真实阵营。顺手修:`special_identity`(8 人特殊身份)在 baonue/dazhong/wujian 下跳过,否则 `fans.randomRemove()` 取空会崩。
   - 本地验证(8 人):配比 1/2/1 ×2、我(龙内鬼)看别人只有龙/虎、主帅视角看对方牌背真身、护卫杀本方主帅弃牌且虎内鬼暴露、虎内鬼死 → 虎军四人胜(含我这个龙内鬼)。**联机未实战**。
   - 至此四个变体(暴虐无道/大忠似奸/失心疯/无间道)+ 将池都在「游戏模式」下拉里。后续可做:线下将作扩展武将(线下孙寒华/SP徐氏/教主张角〖蔽众〗/暴君董卓〖肆虐〗/昏君刘宏〖障目〗〖鬻爵〗)、战绩回传 /api/history、技能常驻栏/重铸交互、手机横屏 PWA。
+**✅ 2026-12-05 铁索连环的铁索挡住装备(`layout/long2/layout.css` 补丁,本地 dist 已含,Pages 待用户 deploy)**
+  - 用户:「现在铁索连环会在 UI 上挡住挂上的装备」。
+  - 原因:横置样式默认「铁索」= 角色框正中一条 20px 高的横条(`.player > .chain { top: calc(50% - 10px) }`,z-index 3,压在装备栏 z-index 2 之上)。我们默认的 long2 布局里装备栏从底部往上叠、每行约 21px(再缩 0.8),**装满 5 件(武器 / 防具 / 两匹马 / 宝物)时最上面那行正好落在铁索的位置**,被整行盖住;4 件以内不重叠。
+  - 改法:long2 布局下非 minskin 的角色,铁索上移到 `top: calc(50% - 36px)`(落在第 5 行装备上沿之上,留 6~7px)。没有去动层级(让铁索压到装备文字后面会更难读)。装备栏被扩展到 6 格以上的少数情况仍会碰到。
+  - 单机实测(8 人局,给每人塞 5 件装备 + 横置):改前第一行(青釭剑)整行被盖;改后桌面 1024×768 与手机 375×812 两种尺寸下铁索底边都在第一行装备之上 6~7px。
+
 **✅ 2026-12-05 断线重连后,已登场的隐匿武将在重连者那边又变回隐匿(`noname/library/index.js` 补丁,本地 dist 已含,Pages 待用户 deploy)**
   - 用户:「断线重连后,客人端看到司马师会回到隐匿状态」。
   - 原因(上游 bug):客户端 `lib.message.client.reinit` 重建每个角色时调 `player.init(name1)`;带隐匿技的武将(`hasHiddenSkill`)在 init 里会被当成未登场 —— `name = "unknown"`,加 `unseen` 和 `unseen_show` 两个样式类。随后的还原只做了 `if (!info.unseen) classList.remove("unseen")`:`unseen_show` 没摘(头像照样盖住、体力按 1/1 画),`name` 也因为 `info.name == info.name1` 没被写回。主机端状态是对的,只是重连者(和中途进来的旁观者,同一段代码)的显示错。
