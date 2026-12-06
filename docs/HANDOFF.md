@@ -169,6 +169,12 @@ One Night Ultimate Werewolf 房间,借鉴 Bezier Games 官方 app《Werewolf》�
   - 规则:击杀真实同阵营 → `modedDiscard` 全部牌;主帅 +1 血上限(占 zhu 位的那位在联机 >4 人路径会先吃标准主公 +1,单将时按 `maxHp > get.infoMaxHp(原上限)` 判断已加过);`checkResult`:龙内鬼死=龙军胜,虎内鬼死=虎军胜(主帅死不结束);`realAttitude` 按真实阵营。顺手修:`special_identity`(8 人特殊身份)在 baonue/dazhong/wujian 下跳过,否则 `fans.randomRemove()` 取空会崩。
   - 本地验证(8 人):配比 1/2/1 ×2、我(龙内鬼)看别人只有龙/虎、主帅视角看对方牌背真身、护卫杀本方主帅弃牌且虎内鬼暴露、虎内鬼死 → 虎军四人胜(含我这个龙内鬼)。**联机未实战**。
   - 至此四个变体(暴虐无道/大忠似奸/失心疯/无间道)+ 将池都在「游戏模式」下拉里。后续可做:线下将作扩展武将(线下孙寒华/SP徐氏/教主张角〖蔽众〗/暴君董卓〖肆虐〗/昏君刘宏〖障目〗〖鬻爵〗)、战绩回传 /api/history、技能常驻栏/重铸交互、手机横屏 PWA。
+**✅ 2026-12-05 断线重连后,已登场的隐匿武将在重连者那边又变回隐匿(`noname/library/index.js` 补丁,本地 dist 已含,Pages 待用户 deploy)**
+  - 用户:「断线重连后,客人端看到司马师会回到隐匿状态」。
+  - 原因(上游 bug):客户端 `lib.message.client.reinit` 重建每个角色时调 `player.init(name1)`;带隐匿技的武将(`hasHiddenSkill`)在 init 里会被当成未登场 —— `name = "unknown"`,加 `unseen` 和 `unseen_show` 两个样式类。随后的还原只做了 `if (!info.unseen) classList.remove("unseen")`:`unseen_show` 没摘(头像照样盖住、体力按 1/1 画),`name` 也因为 `info.name == info.name1` 没被写回。主机端状态是对的,只是重连者(和中途进来的旁观者,同一段代码)的显示错。
+  - 改法:`info.name` 与当前不同就写回;`!info.unseen` 时两个类一起摘(`unseen2` / `unseen2_show` 同理)。
+  - 联机实测(本地大厅 + 两个客户端,4 人局):主机把一个电脑换成已登场的晋司马师 → 客人刷新重连 → 客人端该角色 `class="player fullskin"`、名字 / 体力 3/4 / 技能正常;另把一个电脑做成未登场状态(`unseen` + `name=unknown`)→ 客人重连后仍是 `unseen_show unseen`、名字 unknown。
+
 **✅ 2026-12-05 谢灵毓〖元嫡〗改为跨回合累计(无名杀 `character/xianding/skill.js` 补丁 + 线下房间元嫡工具;sim 904→908;Pages / worker 待用户 deploy)**
   - 用户实战:「应该有个基本牌组,跨回合记录的,只要任意时候集齐杀闪桃就可以在这个回合摸一张;比如第一回合有杀闪,第二回合有个桃,那第二个回合可以摸一张的,但我刚才发现没摸」。
   - 原因:11-22 我按原文「每回合首次……均进入过弃牌堆后」写成了**本回合内**三个牌名都进过弃牌堆;线下房间的元嫡工具(10-16)也是同一个理解(「新回合」会清空勾选)。两边一起改。

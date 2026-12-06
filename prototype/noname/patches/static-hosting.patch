@@ -5091,7 +5091,7 @@ index 72c08b2d5..2b0c86e1a 100644
  			// setTimeout(function(){
  			// 	node.delete();
 diff --git a/apps/core/noname/library/index.js b/apps/core/noname/library/index.js
-index 08f9718b5..635190a68 100644
+index 08f9718b5..7760afe32 100644
 --- a/apps/core/noname/library/index.js
 +++ b/apps/core/noname/library/index.js
 @@ -34,7 +34,7 @@ export class Library {
@@ -5523,6 +5523,27 @@ index 08f9718b5..635190a68 100644
  									var id = lib.config.tmp_user_roomId;
  									var interval = setInterval(function () {
  										if (n > 0) {
+@@ -12915,15 +13098,19 @@ export class Library {
+ 							player.setModeState(info);
+ 						} else {
+ 							player.init(info.name1, info.name2);
+-							if (info.name && info.name != info.name1) {
++							// 【私用补丁】隐匿武将(晋司马师等)已经登场后有人断线重连:init 会把它重新当成未登场
++							// (name = "unknown"、加 unseen / unseen_show),原来只摘掉 unseen,头像和体力仍按隐匿显示 → 名字、两个样式类一起还原
++							if (info.name && info.name != player.name) {
+ 								player.name = info.name;
+ 							}
+ 						}
+ 						if (!info.unseen) {
+ 							player.classList.remove("unseen");
++							player.classList.remove("unseen_show");
+ 						}
+ 						if (!info.unseen2) {
+ 							player.classList.remove("unseen2");
++							player.classList.remove("unseen2_show");
+ 						}
+ 						if (!player.isUnseen(2) && player.storage.nohp) {
+ 							delete player.storage.nohp;
 diff --git a/apps/core/noname/ui/click/index.js b/apps/core/noname/ui/click/index.js
 index add63cd56..1dceaa997 100644
 --- a/apps/core/noname/ui/click/index.js
