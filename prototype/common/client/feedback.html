@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>玩家反馈</title>
+<!-- 玩家反馈查看页:所有房间「💬 反馈」提交的内容都在这里(prototype/common/feedback.mjs,FeedbackDO)。
+     按游戏 / 状态筛选,标记已处理、写备注、删除,「复制未处理」导出成 Markdown。配了密钥 FEEDBACK_KEY 时用 /feedback?key=xxx 打开。 -->
+<style>
+:root{--bg:#f4f1ea;--card:#fffdf8;--line:#ddd5c4;--ink:#2b2419;--soft:#7d7363;--gold:#b98a2c;--green:#2f8f57;--red:#c2483d;--blue:#3d6fc2}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font-family:-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;line-height:1.6;padding:14px 14px 70px;max-width:760px;margin:0 auto}
+h1{font-size:21px;font-weight:900;letter-spacing:.08em}
+.sub{font-size:12px;color:var(--soft);margin-bottom:10px}
+.bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0}
+button,.chip{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:16px;padding:3px 11px;cursor:pointer}
+button.on,.chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+button.pri{background:var(--gold);border-color:var(--gold);color:#fff;font-weight:700}
+button.sm{font-size:12px;padding:2px 9px}
+button.danger{color:var(--red);border-color:var(--red)}
+.chip small{opacity:.7;margin-left:3px}
+.item{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--gold);border-radius:10px;padding:10px 12px;margin-bottom:10px}
+.item.done{border-left-color:var(--green);opacity:.72}
+.item .hd{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--soft)}
+.item .hd b{color:var(--ink);font-size:13px}
+.tag{display:inline-block;border-radius:5px;padding:0 6px;font-size:12px;font-weight:700;color:#fff;background:var(--blue)}
+.tag.done{background:var(--green)} .tag.new{background:var(--red)}
+.item .tx{white-space:pre-wrap;word-break:break-word;font-size:15px;margin:6px 0}
+.item .cx{font-size:11px;color:var(--soft);word-break:break-all}
+.item .ft{display:flex;gap:6px;align-items:center;margin-top:8px}
+.item .ft input{flex:1;min-width:0;font:inherit;font-size:13px;border:1px solid var(--line);border-radius:8px;padding:4px 8px;background:#fff;color:var(--ink)}
+.empty{text-align:center;color:var(--soft);padding:30px 0}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;padding:8px 16px;border-radius:8px;font-size:13px;opacity:0;transition:.25s;pointer-events:none;z-index:9999}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+a{color:var(--blue)}
+</style>
+</head>
+<body>
+<h1>💬 玩家反馈</h1>
+<div class="sub">各房间右下角「💬」提交的内容。<a href="/hub">🎲 游戏大厅</a></div>
+<div class="bar" id="games"></div>
+<div class="bar"><span id="status"></span><span style="flex:1"></span><button class="sm" id="b-refresh">刷新</button><button class="sm pri" id="b-copy">复制未处理(Markdown)</button></div>
+<div id="list"><div class="empty">加载中…</div></div>
+<div class="toast" id="toast"></div>
+<script src="/common/room-client.js"></script>
+<script>
+const {esc,toast,$,GAMES}=RoomClient;
+const KEY=new URLSearchParams(location.search).get("key")||RoomClient.lsGet("feedback_key")||"";
+const api=(extra)=>"/api/feedback"+(()=>{ const q=new URLSearchParams(extra||{}); if(KEY) q.set("key",KEY); const s=q.toString(); return s?"?"+s:""; })();
+const gname=k=>k==="hub"?"大厅 / 其他":((GAMES.find(g=>g.key===k)||{}).name||k);
+let all=[], counts={}, fGame="", fStatus="new";
+const fmtT=t=>{ const d=new Date(t), p=n=>String(n).padStart(2,"0"); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+async function load(){
+  try{
+    const r=await fetch(api({limit:1000}),{cache:"no-store"});
+    if(r.status===401){ const k=prompt("这个页面设了查看密钥,请输入:"); if(k){ RoomClient.lsSet("feedback_key",k); location.href="/feedback?key="+encodeURIComponent(k); } else $("#list").innerHTML='<div class="empty">需要密钥才能查看。</div>'; return; }
+    const j=await r.json(); all=j.list||[]; counts=j.counts||{}; render();
+  }catch(e){ $("#list").innerHTML='<div class="empty">加载失败,点「刷新」重试。</div>'; }
+}
+function render(){
+  const keys=Object.keys(counts).sort((a,b)=>(counts[b].new-counts[a].new)||a.localeCompare(b));
+  const totNew=keys.reduce((s,k)=>s+counts[k].new,0), tot=all.length;
+  $("#games").innerHTML=`<span class="chip ${fGame===""?"on":""}" data-g="">全部<small>${totNew}/${tot}</small></span>`+keys.map(k=>`<span class="chip ${fGame===k?"on":""}" data-g="${esc(k)}">${esc(gname(k))}<small>${counts[k].new}/${counts[k].new+counts[k].done}</small></span>`).join("");
+  $("#status").innerHTML=[["new","未处理"],["done","已处理"],["","全部"]].map(([v,t])=>`<button class="sm ${fStatus===v?"on":""}" data-st="${v}">${t}</button>`).join(" ");
+  const list=all.filter(x=>(!fGame||x.game===fGame)&&(!fStatus||(x.status==="done"?"done":"new")===fStatus));
+  $("#list").innerHTML=list.length?list.map(x=>{ const done=x.status==="done", c=x.ctx||{};
+    const cx=[c.phase!=null?"阶段 "+c.phase:"",c.seats?c.seats+" 座":"",c.hold?"本机座位 "+c.hold:"",c.path||"",c.vw||"",c.connected===false?"当时未连接":""].filter(Boolean).join(" · ");
+    return `<div class="item ${done?"done":""}" data-id="${esc(x.id)}"><div class="hd"><span class="tag">${esc(gname(x.game))}</span><span class="tag ${done?"done":"new"}">${done?"已处理":"未处理"}</span><b>${esc(x.name||"匿名")}</b>${x.room?`<span>房间 ${esc(x.room)}</span>`:""}<span>${fmtT(x.t)}</span></div>
+      <div class="tx">${esc(x.text)}</div>${cx?`<div class="cx" title="${esc(c.ua||"")}">${esc(cx)}</div>`:""}
+      <div class="ft"><input placeholder="处理备注(回车保存)" value="${esc(x.note||"")}" data-note><button class="sm ${done?"":"pri"}" data-act="${done?"reopen":"done"}">${done?"恢复未处理":"标记已处理"}</button><button class="sm danger" data-act="del">删除</button></div></div>`; }).join(""):`<div class="empty">${tot?"这个筛选下没有反馈。":"还没有人提交反馈。各房间页右下角的「💬」可以提交。"}</div>`;
+}
+async function patch(id,body){ const r=await fetch(api(),{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify(Object.assign({id},body))}); const j=await r.json(); if(!j.ok){ toast("操作失败:"+(j.error||r.status)); return false; } const i=all.findIndex(x=>x.id===id); if(i>=0){ const was=all[i].status==="done"?"done":"new", now=j.item.status==="done"?"done":"new"; if(was!==now&&counts[all[i].game]){ counts[all[i].game][was]--; counts[all[i].game][now]++; } all[i]=j.item; } return true; }
+document.addEventListener("click",async e=>{
+  const g=e.target.closest("[data-g]"); if(g){ fGame=g.dataset.g; render(); return; }
+  const s=e.target.closest("[data-st]"); if(s){ fStatus=s.dataset.st; render(); return; }
+  const a=e.target.closest("[data-act]"); if(!a) return;
+  const it=a.closest(".item"), id=it.dataset.id, note=it.querySelector("[data-note]").value;
+  if(a.dataset.act==="done"){ if(await patch(id,{status:"done",note})){ toast("已标记"); render(); } }
+  else if(a.dataset.act==="reopen"){ if(await patch(id,{status:"new",note})){ render(); } }
+  else if(a.dataset.act==="del"){ if(!confirm("删除这条反馈?删了找不回来。")) return; const r=await fetch(api({id}),{method:"DELETE"}); const j=await r.json(); if(j.ok){ const x=all.find(x=>x.id===id); if(x&&counts[x.game]) counts[x.game][x.status==="done"?"done":"new"]--; all=all.filter(x=>x.id!==id); render(); toast("已删除"); } else toast("删除失败:"+(j.error||r.status)); }
+});
+document.addEventListener("keydown",async e=>{ const t=e.target; if(e.key==="Enter"&&t.matches&&t.matches("[data-note]")){ const id=t.closest(".item").dataset.id; if(await patch(id,{note:t.value})) toast("备注已保存"); t.blur(); } });
+$("#b-refresh").onclick=()=>load().then(()=>toast("已刷新"));
+$("#b-copy").onclick=()=>{
+  const list=all.filter(x=>x.status!=="done"&&(!fGame||x.game===fGame)); if(!list.length) return toast("没有未处理的反馈");
+  const by={}; for(const x of list) (by[x.game]=by[x.game]||[]).push(x);
+  const md=Object.keys(by).map(k=>`## ${gname(k)}(${by[k].length})\n`+by[k].map(x=>`- [${fmtT(x.t)}] ${x.name||"匿名"}${x.room?" 房间"+x.room:""}${x.ctx&&x.ctx.phase!=null?" 阶段:"+x.ctx.phase:""}:${x.text.replace(/\n+/g," / ")}`).join("\n")).join("\n\n");
+  (navigator.clipboard?navigator.clipboard.writeText(md):Promise.reject()).then(()=>toast("已复制 "+list.length+" 条")).catch(()=>{ prompt("复制下面的内容:",md); });
+};
+load();
+</script>
+</body>
+</html>

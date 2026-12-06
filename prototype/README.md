@@ -33,6 +33,7 @@ onuw/                      一夜终极狼人(One Night Ultimate Werewolf,系统
   shared/onuw-data.mjs     45 角色图鉴(基础+Daybreak+Bonus Roles+Vampire)+ 印记 + 神器 + 黄昏/夜晚顺序 + 播报文案
   worker.mjs               /onuw 页面 + /onuw/data.json + OnuwRoomDO
   client/onuw.html         圆桌 UI(座位牌背围圈 + 中央牌堆)+ 行动面板 + speechSynthesis 播报
+common/feedback.mjs        玩家反馈收集:/api/feedback 提交/列表/标记/删除 + FeedbackDO(全局单例)+ /feedback 查看页(client/feedback.html);入口在 room-client.js 的「💬」悬浮按钮
 avalon/                    阿瓦隆(The Resistance: Avalon,系统发身份 + 全流程,无定时器)——第五个游戏
   shared/avalon-logic.mjs  AvalonCore extends RoomBase:发身份与开局信息/组队投票/任务卡/王者之剑/湖中仙女/揭示者/刺杀/兰斯洛特变体/结算
   shared/avalon-data.mjs   16 角色图鉴(基础 + 兰斯洛特 + Big Box 简单角色)+ 人数表 + 推荐配置
