@@ -1,6 +1,16 @@
 # SGS-Wiki 线下房间 · 交接文档
 
-> 给新对话接续用。新会话可直接让我 **读 `docs/room-protocol.md` + 本文件 + `prototype/`**,并跑 `node prototype/sgs/room-sim.mjs`(应 **873 passed**)+ `node prototype/sgs/deck-test.mjs`(应 26 passed)+ `node prototype/fengsheng/fs-sim.mjs`(应 72 passed)+ `node prototype/qmxy/qmxy-sim.mjs`(应 100 passed)+ `node prototype/onuw/onuw-sim.mjs`(应 131 passed)+`node prototype/avalon/avalon-sim.mjs`(应 123 passed)+`node prototype/loveletter/ll-sim.mjs`(应 79 passed)+`node prototype/ninja/ninja-sim.mjs`(应 **78 passed**)确认基线,即可继续。
+> 给新对话接续用。新会话可直接让我 **读 `docs/room-protocol.md` + 本文件 + `prototype/`**,并跑 `node prototype/sgs/room-sim.mjs`(应 **873 passed**)+ `node prototype/sgs/deck-test.mjs`(应 26 passed)+ `node prototype/fengsheng/fs-sim.mjs`(应 72 passed)+ `node prototype/qmxy/qmxy-sim.mjs`(应 100 passed)+ `node prototype/onuw/onuw-sim.mjs`(应 131 passed)+`node prototype/avalon/avalon-sim.mjs`(应 136 passed)+`node prototype/loveletter/ll-sim.mjs`(应 79 passed)+`node prototype/ninja/ninja-sim.mjs`(应 **78 passed**)+`node prototype/common/feedback-test.mjs`(应 18 passed)确认基线,即可继续。
+
+## 💬 玩家反馈收集(2026-12-05,所有房间共用,待 deploy)
+
+- **入口**:公共客户端 `prototype/common/client/room-client.js` 自动在每个加载它的页面右下角挂「💬」悬浮按钮(七个房间页 + /hub + /feedback;`window.ROOM_FEEDBACK_FAB=false` 可关),`gamesNav()` 页脚链接里也有「💬 反馈」;`RoomClient.feedback()` 手动打开。弹层自带样式(`#rcfb-*`,不依赖各页 CSS,z-index 低于各页 `.mask` 的悬浮按钮 70 / 弹层 10001),选游戏 + 文字(≤1000 字,草稿存 localStorage `rcfb_draft`)。
+- **自动附带**:游戏 key(按 wsPath 的 api 段反推,否则按路径)、房间码、设备名、最近一次 roomState 的 `phase` / 座位数 / 本机座位、路径、视口、UA。**新房间不用写任何代码**,只要加载 room-client.js 就有。
+- **服务端** `prototype/common/feedback.mjs`:`handleFeedback`(index.js 里排在各游戏之前)+ `FeedbackDO`(全局单例 `global`,绑定 `FEEDBACK`,**wrangler 迁移 v10**)。`POST /api/feedback` 提交;`GET /api/feedback?game=&status=new|done&limit=&before=` 列表(新→旧,带 `counts`);`PATCH {id,status,note}`;`DELETE ?id=`。每条存 key `fb:<13位毫秒>-<随机>`,上限 1000 条(超了删最旧一批),同名 5 秒 1 条 / 每小时 20 条(DO 内存节流)。
+- **查看** `/feedback`(`common/client/feedback.html`):按游戏 / 状态筛选、标记已处理、备注(回车保存)、删除、「复制未处理(Markdown)」。**鉴权默认无**(同 /pool);想锁就 `wrangler secret put FEEDBACK_KEY`,之后查看/管理要 `?key=`,提交不受影响。
+- **我(Claude)接续时取反馈**:`curl -s 'https://sgs-room.dujie1995.workers.dev/api/feedback?status=new&limit=200'`(有密钥加 `&key=`),改完后用 PATCH 标 done + note。
+- 断言 `node prototype/common/feedback-test.mjs` **18**(假 storage;node 下用 loader 钩子把 `.html` import 变空串)。
+- 没做:无名杀线上牌桌(独立 Pages 应用,不加载 room-client.js)、wiki 静态站、截图附件、提交后通知(飞书/邮件)。
 
 ## 🥷 第七个游戏:忍者之夜(2026-11-21,`prototype/ninja/`,待 deploy)
 
@@ -46,6 +56,7 @@ The Resistance: Avalon 房间。形态同一夜狼:**系统发身份 + 全流程
 - **卡图**:Big Box 官方卡面 30 张已裁切进 `assets/avalon/`(本次一起 push),Pages 直链 `ART_BASE`,加载失败退回表情。
 - 验证:sim 123;浏览器两标签(A机 1~4、B机 5~7,7 人 兰斯洛特变体 1 + 湖中仙女 + 王者之剑)走完 组队→投票→出卡→王者之剑翻卡→兰斯洛特互换→湖中仙女三次验人→三胜→刺客刺中梅林→结算→再来一局;第二批:两标签(A机 1~4、B机 5~8,8 人 梅林/资深信使/初级信使/不忠的仆人/好巫师/坏信使/坏盗贼/刺客,msgKnow)走完 手表选人→盗贼失败/好信/坏信/魔法出卡(持表盗贼没有盗贼卡按钮、第 3 张好信按钮消失)→第 3 任务两失败被魔法反转成功→第 5 任务 ≥3 好信去一张失败→招募猜中(5 号转坏代替刺客)→改为指认两名好信使全对→结算→再来一局,无控制台错误。
 - **简化/口径**(第二批):王者之剑换好信/盗贼成功/魔法 一律换成「失败」、换坏信/盗贼失败换成「成功」;坏巫师不亮相=只对梅林隐藏(其他坏人仍互认);信使三张必须一起用;手表可给队长自己;盗贼个人胜时 `result.winner="rogue"` 只有他算赢家;招募结果公开(猜错也公开)。
+- **2026-12-05 首周实测反馈三项**:① `config.forceAt` 第几车必发(默认 **3**,用户线下习惯;可选 2~5,`0`=官方 5 次否决坏人胜):同一任务已否决 forceAt-1 次后 `forcedNow()` 为真,队长 `propose` 不进投票直接 `_depart()`,history 记 `{forced:true,approved:true,votes:{}}`,视图 `forcedNext`;准备页「🚩 流车上限」下拉,轨道显示「第几车 1 2 发」。② 投票展示:🗳️ 记录弹层改成表格(行=玩家 座位号+名字,列=每次投票 任务-第几车,首列 sticky、可横滑、默认停在最新;必发车黄色列);对局页常驻「上一次投票」卡(赞成/反对各一行 `pchip` 座位号+名字,蓝框队员、白圈队长);圆桌上赞/反小标签在任务阶段也保留,类名从 `.vt` 改 `.vtag`(原来撞了结算表 `table.vt` 的 width:100%,标签歪到一边)。③ 圆桌改**逆时针**排座(1 号正上方、2 号在左,同三国杀;`layoutTable` 角度取负);队长仍按座位号 +1 传,湖中仙女给队长的上一位(座位号 −1)。sim 123→136。其他房间的圆桌(一夜狼/情书/忍者)没动。
 - **没做**:猎手、剧情牌、Targeting;骗子被验"可以选说谎"做成固定说谎;没有语音播报(阿瓦隆不需要);投票/出卡没有计时。
 
 ## 📜 风声角色立绘(2026-11-03,待用户下载 + deploy)

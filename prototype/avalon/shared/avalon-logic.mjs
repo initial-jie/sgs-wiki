@@ -34,7 +34,8 @@ const cardVal = (c) => (CARDS[c] ? CARDS[c].val : c);
 const flipCard = (c) => (cardVal(c) === "fail" ? "success" : "fail");
 
 export function defaultConfig() {
-  return { lancelot: "know", lady: false, excalibur: false, msgKnow: false, sorcererHidden: false };
+  // forceAt:第几车必发(同一任务的第 N 次提议不投票直接出发;用户线下习惯第 3 车必发)。0 = 官方规则:连续 5 次否决坏人直接获胜
+  return { lancelot: "know", lady: false, excalibur: false, msgKnow: false, sorcererHidden: false, forceAt: 3 };
 }
 
 export class AvalonCore extends RoomBase {
@@ -63,7 +64,7 @@ export class AvalonCore extends RoomBase {
     this.phase = "setup";   // setup | teamBuild | vote | quest | lady | recruit | assassin | over
     this.questNo = 0;
     this.quests = [];       // [{no,size,twoFails,leader,team,excalibur,sub:"play"|"excalibur"|null,cards:[公开洗乱],fails,result,played:{seat:card},excaliburUse}]
-    this.voteTrack = 0;     // 本轮(本任务)连续否决次数,5 = 坏人胜
+    this.voteTrack = 0;     // 本任务连续否决次数;config.forceAt>0 时第 forceAt 车必发,forceAt=0 时 5 次否决坏人胜
     this.leader = null;
     this.proposal = null;   // { team:[], excalibur:seat|null }
     this.history = [];      // 所有投票 [{quest,attempt,leader,team,excalibur,votes:{seat:bool},approved}]
@@ -83,8 +84,8 @@ export class AvalonCore extends RoomBase {
 
   players() { return this.seatNos(); }
   table() { return PLAYERS[this.players().length] || PLAYERS[Math.max(5, Math.min(10, this.players().length))]; }
-  _next(n) { const s = this.seatNos(), i = s.indexOf(n); return s[(i + 1) % s.length]; }      // 顺时针下一位
-  _prev(n) { const s = this.seatNos(), i = s.indexOf(n); return s[(i + s.length - 1) % s.length]; } // 右手边(逆时针)
+  _next(n) { const s = this.seatNos(), i = s.indexOf(n); return s[(i + 1) % s.length]; }      // 下一位(座位号 +1;圆桌按逆时针排座,同三国杀)
+  _prev(n) { const s = this.seatNos(), i = s.indexOf(n); return s[(i + s.length - 1) % s.length]; } // 上一位(座位号 -1)
   _validSeat(n) { return Number.isInteger(n) && !!this.seats[n]; }
   _roleOf(n) { return this.seats[n].role; }
   _isLancelot(n) { const r = this._roleOf(n); return r === "lancelot_good" || r === "lancelot_evil"; }
@@ -155,6 +156,7 @@ export class AvalonCore extends RoomBase {
     if (c.excalibur !== undefined) cfg.excalibur = !!c.excalibur;
     if (c.msgKnow !== undefined) cfg.msgKnow = !!c.msgKnow;
     if (c.sorcererHidden !== undefined) cfg.sorcererHidden = !!c.sorcererHidden;
+    if (c.forceAt !== undefined) { const v = Number(c.forceAt); if (!(v === 0 || (Number.isInteger(v) && v >= 2 && v <= 5))) return { error: "BAD_CONFIG" }; cfg.forceAt = v; }
     this.config = cfg;
     return { ok: true };
   }
@@ -245,7 +247,7 @@ export class AvalonCore extends RoomBase {
 
   // ───────── 任务轮 ─────────
   _beginQuest(k) {
-    if (k > 1) this.leader = this._next(this.leader); // 每个任务结算后队长顺时针传
+    if (k > 1) this.leader = this._next(this.leader); // 每个任务结算后队长传给下一位(座位号 +1)
     this.questNo = k; this.voteTrack = 0; this.proposal = null;
     if (this.lancelot) {
       const l = this.lancelot; let card = null;
@@ -274,9 +276,26 @@ export class AvalonCore extends RoomBase {
     }
     for (const s of Object.values(this.seats)) s.vote = null;
     this.proposal = { team: team.slice().sort((a, b) => a - b), excalibur: ex, watch };
+    const desc = `${team.map((n) => n + "号").join("、")}${ex != null ? `(王者之剑给 ${ex}号)` : ""}${watch != null ? `(手表给 ${watch}号)` : ""}`;
+    if (this.forcedNow()) { // 必发车:不投票直接出发
+      const attempt = this.voteTrack + 1;
+      this.history.push({ quest: this.questNo, attempt, leader: this.leader, team: this.proposal.team.slice(), excalibur: ex, watch, votes: {}, approved: true, forced: true });
+      this._log(`🚩 第 ${this.questNo} 任务第 ${attempt} 车必发:${this.leader}号 的队伍 ${desc} 不投票直接出发`);
+      this._depart();
+      return { ok: true };
+    }
     this.phase = "vote";
-    this._log(`📜 ${this.leader}号 提议队伍:${team.map((n) => n + "号").join("、")}${ex != null ? `(王者之剑给 ${ex}号)` : ""}${watch != null ? `(手表给 ${watch}号)` : ""},请投票`);
+    this._log(`📜 ${this.leader}号 提议队伍:${desc},请投票`);
     return { ok: true };
+  }
+  // 现在这一车是不是必发车(同一任务已否决 forceAt-1 次)
+  forcedNow() { const f = this.config.forceAt || 0; return f > 0 && this.voteTrack + 1 >= f; }
+  // 队伍确定(投票通过或必发)→ 进入任务阶段
+  _depart() {
+    const p = this.proposal, q = this.quests[this.questNo - 1];
+    Object.assign(q, { leader: this.leader, team: p.team.slice(), excalibur: p.excalibur, watch: p.watch ?? null, sub: "play", played: {} });
+    for (const s of Object.values(this.seats)) { s.card = null; s.vote = null; }
+    this.proposal = null; this.phase = "quest"; this.voteTrack = 0;
   }
   _vote(id, msg) {
     if (this.phase !== "vote") return { error: "NOT_VOTE" };
@@ -294,19 +313,13 @@ export class AvalonCore extends RoomBase {
     this.history.push({ quest: this.questNo, attempt, leader: this.leader, team: p.team.slice(), excalibur: p.excalibur, watch: p.watch ?? null, votes, approved });
     this._log(`🗳️ 第 ${this.questNo} 任务第 ${attempt} 次投票:赞成 ${yes} / 反对 ${seats.length - yes} → ${approved ? "通过" : "否决"}`);
     for (const s of Object.values(this.seats)) s.vote = null;
-    if (approved) {
-      const q = this.quests[this.questNo - 1];
-      Object.assign(q, { leader: this.leader, team: p.team.slice(), excalibur: p.excalibur, watch: p.watch ?? null, sub: "play", played: {} });
-      for (const s of Object.values(this.seats)) s.card = null;
-      this.proposal = null; this.phase = "quest"; this.voteTrack = 0;
-      return;
-    }
+    if (approved) return this._depart();
     this.voteTrack = attempt;
     this.proposal = null;
-    if (this.voteTrack >= 5) return this._gameOver("evil", "同一任务连续 5 次否决");
+    if (!this.config.forceAt && this.voteTrack >= 5) return this._gameOver("evil", "同一任务连续 5 次否决");
     this.leader = this._next(this.leader);
     this.phase = "teamBuild";
-    this._log(`队长传给 ${this.leader}号(本任务已否决 ${this.voteTrack} 次)`);
+    this._log(`队长传给 ${this.leader}号(本任务已否决 ${this.voteTrack} 次${this.forcedNow() ? ",下一车必发" : ""})`);
   }
   // 该座位本次任务能出哪些卡
   allowedCards(n) {
@@ -490,7 +503,7 @@ export class AvalonCore extends RoomBase {
     if (this.phase === "assassin" || this.phase === "recruit") { const a = this.phase === "recruit" ? this._seatWithRole("assassin") : this._assassinSeat(); const iAmEvil = [...holds].some((n) => this.seats[n] && this.seats[n].role && this.teamNow(n) === "evil"); assassin = { seat: iAmEvil || holds.has(a) ? a : null, double: this.phase === "assassin" && this._hasGoodMessengers() }; }
     return {
       phase: this.phase, roles: this.roles.slice(), config: clone(this.config), table: PLAYERS[N] ? clone(PLAYERS[N]) : null, rolesCheck: this.phase === "setup" ? this.checkRoles() : null,
-      questNo: this.questNo, quests, voteTrack: this.voteTrack, leader: this.leader,
+      questNo: this.questNo, quests, voteTrack: this.voteTrack, leader: this.leader, forcedNext: this.phase === "teamBuild" && this.forcedNow(),
       watchNeeded: this.phase !== "setup" && this.phase !== "over" && this._watchNeeded(), letters: this._hasMessengers() ? this.letters() : null, recruited: this.recruited, recruit: this.recruit ? clone(this.recruit) : null,
       proposal: this.proposal ? { team: this.proposal.team.slice(), excalibur: this.proposal.excalibur, watch: this.proposal.watch ?? null, votedCount: this.seatNos().filter((n) => this.seats[n].vote != null).length } : null,
       history: clone(this.history),

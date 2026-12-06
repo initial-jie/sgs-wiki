@@ -87,7 +87,7 @@ console.log("\n=== 开局信息(10 人:梅林/派西维尔/忠臣×4/莫德雷�
 
 console.log("\n=== 投票 / 否决 / 5 连否决 ===");
 {
-  const { room, act, V } = mk(5);
+  const { room, act, V } = mk(5, null, 1, { forceAt: 0 }); // 官方规则:不设必发车
   act(1, { op: "startGame" });
   layout(room, ["merlin", "percival", "servant", "morgana", "assassin"], 1);
   check("第 1 任务 2 人", room.questNo === 1 && room.quests[0].size === 2);
@@ -125,7 +125,7 @@ console.log("\n=== 任务卡 / 两张失败 / 刺杀 ===");
   check("非队员不能出卡;好人不能出失败", act(3, { op: "questCard", seatNo: 3, card: "success" }).error === "NOT_ON_TEAM" && act(1, { op: "questCard", seatNo: 1, card: "fail" }).error === "CARD_NOT_ALLOWED" && V(1).seats[1].allowed.join() === "success" && V(5).seats[5].allowed.join() === "success,fail");
   check("出卡后他人只见已出", act(1, { op: "questCard", seatNo: 1, card: "success" }).ok && V(3).seats[1].played === true && V(3).seats[1].card === undefined && V(3).quests[0].playedCount === 1);
   check("坏人出失败 → 第 1 任务失败(1 张即可),卡面只公开张数", act(5, { op: "questCard", seatNo: 5, card: "fail" }).ok && room.quests[0].result === "fail" && room.quests[0].fails === 1 && V(3).quests[0].cards.sort().join() === "fail,success" && V(3).quests[0].played === null);
-  check("自动进入第 2 任务,队长顺时针", room.phase === "teamBuild" && room.questNo === 2 && room.leader === 2);
+  check("自动进入第 2 任务,队长传给下一位", room.phase === "teamBuild" && room.questNo === 2 && room.leader === 2);
   check("第 2 任务 3 人:成功", runQuest(room, act, [1, 2, 3], {}).ok && room.quests[1].result === "success" && room.questNo === 3);
   check("第 3 任务:成功", runQuest(room, act, [1, 2, 3], {}).ok && room.quests[2].result === "success" && room.questNo === 4);
   check("第 4 任务 4 人需两张失败:只有 1 张失败 → 成功 → 三胜进入刺杀", room.quests[3].twoFails && runQuest(room, act, [1, 2, 3, 5], { 5: "fail" }).ok && room.quests[3].result === "success" && room.quests[3].fails === 1 && room.phase === "assassin");
@@ -151,7 +151,7 @@ console.log("\n=== 王者之剑 / 湖中仙女 / 骗子·捣蛋鬼 / 揭示者 /
   act(1, { op: "setRoles", roles: ["merlin", "percival", "cleric", "troublemaker", "servant", "trickster", "lunatic", "assassin"] });
   check("Big Box 8 人配置可开局", act(1, { op: "startGame" }).ok);
   layout(room, ["merlin", "percival", "cleric", "troublemaker", "servant", "trickster", "lunatic", "assassin"], 4);
-  check("湖中仙女开局在队长右手边(3 号)", room.lady.holder === 3 && V(1).seats[3].lady === true);
+  check("湖中仙女开局在队长上一位(3 号)", room.lady.holder === 3 && V(1).seats[3].lady === true);
   check("牧师看到首任队长(捣蛋鬼)显示为坏人", V(3).seats[3].info.includes("4号") && V(3).seats[3].info.includes("坏人"));
   check("王者之剑:必须给队内非队长", act(4, { op: "propose", team: [4, 6, 1] }).error === "BAD_EXCALIBUR" && act(4, { op: "propose", team: [4, 6, 1], excalibur: 4 }).error === "BAD_EXCALIBUR" && act(4, { op: "propose", team: [4, 6, 1], excalibur: 1 }).ok && V(2).seats[1].excalibur === true);
   for (const n of room.seatNos()) act(n, { op: "vote", seatNo: n, approve: true });
@@ -328,6 +328,42 @@ console.log("\n=== 不忠的仆人:知道刺客 / 梅林眼里是坏人 / 招募
   const back = AvalonCore.hydrate(JSON.parse(JSON.stringify(room.serialize())));
   check("招募结果可持久化", back.recruited === 3 && back.recruit.hit === true && back._assassinSeat() === 3);
   check("原刺客不能再刺杀;被招募者刺中梅林 → 坏人胜,他算坏人赢家", act(7, { op: "assassinate", target: 1 }).error === "NOT_HOLDER" && act(3, { op: "assassinate", target: 1 }).ok && room.result.winner === "evil" && room.result.teams[3] === "evil" && room.result.winners.join() === "3,5,6,7");
+}
+
+console.log("\n=== 第 N 车必发(默认第 3 车;0 = 官方 5 次否决坏人胜)===");
+{
+  const { room, act, V } = mk(7);
+  check("默认配置:第 3 车必发", room.config.forceAt === 3);
+  check("配置校验:只接受 0 或 2~5", act(1, { op: "setConfig", config: { forceAt: 1 } }).error === "BAD_CONFIG" && act(1, { op: "setConfig", config: { forceAt: 6 } }).error === "BAD_CONFIG" && act(1, { op: "setConfig", config: { forceAt: 2.5 } }).error === "BAD_CONFIG" && act(1, { op: "setConfig", config: { forceAt: 4 } }).ok && room.config.forceAt === 4 && act(1, { op: "setConfig", config: { forceAt: 3 } }).ok);
+  act(1, { op: "startGame" });
+  layout(room, ["merlin", "percival", "servant", "servant", "morgana", "oberon", "assassin"], 1);
+  const rejectAll = () => { for (const n of room.seatNos()) act(n, { op: "vote", seatNo: n, approve: false }); };
+  check("第 1 车照常投票,不是必发", !V(1).forcedNext && act(1, { op: "propose", team: [1, 2] }).ok && room.phase === "vote");
+  rejectAll();
+  check("第 2 车照常投票", room.voteTrack === 1 && room.leader === 2 && !V(1).forcedNext && act(2, { op: "propose", team: [2, 3] }).ok && room.phase === "vote");
+  rejectAll();
+  check("两次否决后:下一车必发(视图 forcedNext),队长 3 号", room.voteTrack === 2 && room.leader === 3 && room.phase === "teamBuild" && V(5).forcedNext === true && room.log[0].includes("必发"));
+  check("必发车:非队长仍不能提议;人数不对仍拒绝", act(1, { op: "propose", team: [1, 2] }).error === "NOT_LEADER" && act(3, { op: "propose", team: [3] }).error === "BAD_TEAM");
+  check("第 3 车提议后不投票直接进任务阶段", act(3, { op: "propose", team: [3, 5] }).ok && room.phase === "quest" && room.quests[0].team.join() === "3,5" && room.quests[0].leader === 3 && room.voteTrack === 0 && room.proposal === null);
+  const h = V(1).history.at(-1);
+  check("必发车进投票记录:forced、approved、无票面", h.forced === true && h.approved === true && h.attempt === 3 && Object.keys(h.votes).length === 0 && room.history.length === 3);
+  check("必发后不能再投票", act(1, { op: "vote", seatNo: 1, approve: false }).error === "NOT_VOTE");
+  act(3, { op: "questCard", seatNo: 3, card: "success" }); act(5, { op: "questCard", seatNo: 5, card: "fail" });
+  check("任务照常结算;下个任务否决计数重新算,队长传给 4 号", room.quests[0].result === "fail" && room.questNo === 2 && room.voteTrack === 0 && room.leader === 4 && !V(1).forcedNext);
+  // 第 2 车必发 / 第 5 车必发 / 王者之剑仍要指定
+  const g2 = mk(7, null, 2, { forceAt: 2, excalibur: true });
+  g2.act(1, { op: "startGame" });
+  layout(g2.room, ["merlin", "percival", "servant", "servant", "morgana", "oberon", "assassin"], 1);
+  g2.act(1, { op: "propose", team: [1, 2], excalibur: 2 }); for (const n of g2.room.seatNos()) g2.act(n, { op: "vote", seatNo: n, approve: false });
+  check("forceAt=2:否决一次后第 2 车必发;必发车仍要指定王者之剑", g2.V(1).forcedNext === true && g2.act(2, { op: "propose", team: [2, 3] }).error === "BAD_EXCALIBUR" && g2.act(2, { op: "propose", team: [2, 3], excalibur: 3 }).ok && g2.room.phase === "quest" && g2.room.quests[0].excalibur === 3);
+  const g5 = mk(5, null, 3, { forceAt: 5 });
+  g5.act(1, { op: "startGame" });
+  layout(g5.room, ["merlin", "percival", "servant", "morgana", "assassin"], 1);
+  for (let i = 0; i < 4; i++) { g5.act(g5.room.leader, { op: "propose", team: [1, 2] }); for (const n of g5.room.seatNos()) g5.act(n, { op: "vote", seatNo: n, approve: false }); }
+  check("forceAt=5:否决 4 次不结束,第 5 车必发(不再是坏人胜)", g5.room.phase === "teamBuild" && g5.room.voteTrack === 4 && g5.V(1).forcedNext === true && g5.act(g5.room.leader, { op: "propose", team: [1, 2] }).ok && g5.room.phase === "quest" && g5.room.result === null);
+  // 旧存档没有 forceAt 字段 → 回灌后补默认值
+  const saved = JSON.parse(JSON.stringify(g5.room.serialize())); delete saved.config.forceAt;
+  check("旧存档回灌补默认 forceAt", AvalonCore.hydrate(saved).config.forceAt === 3);
 }
 
 console.log("\n=== 持久化 / 新一局 ===");

@@ -63,6 +63,7 @@ body.disconnected #app{opacity:.5;pointer-events:none;filter:grayscale(.35)}
 .vtrack{display:flex;justify-content:center;gap:6px;margin:4px 0 6px;align-items:center}
 .vtrack i{display:inline-block;width:22px;height:22px;border-radius:50%;border:1px solid var(--line);font-style:normal;font-size:11px;text-align:center;line-height:20px;color:var(--fg-soft)}
 .vtrack i.done{background:var(--fg-soft);color:#0f1a17} .vtrack i.five{border-color:var(--red);color:var(--red)} .vtrack i.five.done{background:var(--red);color:#fff}
+.vtrack i.cur{border-color:var(--gold);color:var(--gold);box-shadow:0 0 0 2px rgba(217,164,65,.3)} .vtrack i.go{border-color:var(--amber);color:var(--amber);font-weight:700} .vtrack i.go.cur{background:var(--amber);color:#1a1405}
 .vtrack .lb{font-size:11px;color:var(--fg-soft);margin-right:4px}
 
 /* 圆桌 */
@@ -85,8 +86,9 @@ body.disconnected #app{opacity:.5;pointer-events:none;filter:grayscale(.35)}
 .pc .bd2{position:absolute;top:-9px;left:-9px;font-size:12px;background:#0f1a17;border-radius:50%;width:22px;height:22px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line)}
 .pc .bd3{position:absolute;bottom:-9px;right:-9px;font-size:12px;background:#0f1a17;border-radius:50%;width:22px;height:22px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line)}
 .pc .bd4{position:absolute;bottom:-9px;left:-9px;font-size:12px;background:#0f1a17;border-radius:50%;width:22px;height:22px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line)}
-.pc .vt{position:absolute;bottom:-10px;left:50%;transform:translateX(-50%);font-size:11px;border-radius:10px;padding:0 6px;font-weight:700;line-height:1.5;color:#fff}
-.pc .vt.y{background:var(--green);color:#06130b} .pc .vt.n{background:var(--red)}
+/* 上次投票的赞/反小标签;类名不能叫 .vt —— 会撞上结算表 table.vt 的 width:100%,标签被拉成整条、歪到一边 */
+.pc .vtag{position:absolute;bottom:-11px;left:50%;transform:translateX(-50%);font-size:11px;border-radius:10px;padding:0 7px;font-weight:700;line-height:1.5;color:#fff;white-space:nowrap}
+.pc .vtag.y{background:var(--green);color:#06130b} .pc .vtag.n{background:var(--red)}
 .pc .dead-x{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:30px;color:var(--red);text-shadow:0 0 6px #000;z-index:2}
 .center{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;font-size:12px;color:var(--fg-soft);width:150px}
 .center .big{font-size:15px;font-weight:800;color:var(--gold);line-height:1.3}
@@ -154,9 +156,27 @@ button.magic{background:#6d4fc2;border-color:#8a6ff0;color:#fff;font-weight:700}
 .result .ln{font-size:13px;margin:3px 0}
 .vt{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
 .vt td{padding:3px 6px;border-bottom:1px dotted var(--line);vertical-align:middle}
-.hist{font-size:12px}
-.hist .hr{border-bottom:1px dotted var(--line);padding:5px 0;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-.hist .hr .q{width:auto;height:auto;border-radius:6px;font-size:11px;padding:0 6px;border-width:1px}
+.hist{font-size:12px;overflow-x:auto;-webkit-overflow-scrolling:touch}
+table.ht{border-collapse:separate;border-spacing:0}
+table.ht th,table.ht td{padding:4px 3px;text-align:center;border-bottom:1px dotted var(--line);white-space:nowrap}
+table.ht th:first-child,table.ht td:first-child{position:sticky;left:0;z-index:1;background:var(--bg2);text-align:left;padding-right:8px;max-width:112px;overflow:hidden;text-overflow:ellipsis}
+table.ht td:first-child b{display:inline-block;min-width:18px;color:var(--gold);font-size:14px}
+table.ht tr.mine td:first-child{color:#fff;font-weight:700}
+table.ht th{font-weight:400;color:var(--fg-soft);vertical-align:bottom}
+table.ht th .hq{display:inline-block;border-radius:6px;font-size:11px;padding:0 5px;font-weight:700;color:#fff;line-height:1.6}
+table.ht th .hq.ok{background:var(--blue)} table.ht th .hq.no{background:var(--red)} table.ht th .hq.forced{background:var(--amber);color:#1a1405}
+table.ht th small{display:block;font-size:10px;line-height:1.3}
+table.ht .qs{border-left:2px solid var(--line)}
+table.ht tfoot td{color:var(--fg-soft);font-family:var(--mono);border-bottom:none}
+.hist .v.na{background:transparent;color:var(--fg-soft);border:1px dashed var(--line)}
+.lastvote .lv{display:flex;gap:6px;align-items:flex-start;margin-top:6px}
+.lastvote .lv .lb{flex:none;font-size:12px;font-weight:700;border-radius:6px;padding:1px 7px;line-height:1.7}
+.lastvote .lv .lb.y{background:var(--green);color:#06130b} .lastvote .lv .lb.n{background:var(--red);color:#fff}
+.lastvote .lv .ps{display:flex;gap:5px;flex-wrap:wrap}
+.pchip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:14px;padding:0 8px 0 3px;font-size:12px;line-height:1.7;background:rgba(10,18,15,.5);max-width:130px}
+.pchip b{display:inline-block;min-width:18px;height:18px;line-height:18px;border-radius:9px;background:var(--gold);color:#1a1405;font-size:12px;text-align:center}
+.pchip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pchip.t{border-color:var(--blue)} .pchip.l b{box-shadow:0 0 0 2px #fff}
 .hist .v{display:inline-block;width:22px;height:22px;border-radius:50%;font-size:11px;line-height:22px;text-align:center;font-weight:700}
 .hist .v.y{background:var(--green);color:#06130b} .hist .v.n{background:var(--red);color:#fff} .hist .v.t{box-shadow:0 0 0 2px var(--blue)} .hist .v.l{outline:2px solid var(--gold);outline-offset:-1px}
 .log{font-size:12px;color:var(--fg-soft);max-height:220px;overflow:auto;font-family:var(--mono)}
@@ -249,7 +269,7 @@ function openCodex(focus){
     h+=`<h3>${tmHtml(t)} ${esc(tn)}</h3>`;
     for(const r of DATA.roles.filter(x=>x.team===t)) h+=`<div class="ce" id="cx-${r.key}" ${focus===r.key?'style="background:rgba(217,164,65,.08);border-radius:6px"':""}>${rimg(r.key)?`<img class="rimg sm" src="${esc(rimg(r.key))}" alt="" data-a="bigimg" data-f="${esc(R[r.key].img[0])}" onerror="this.outerHTML='<div class=ic>${r.icon}</div>'"/>`:`<div class="ic">${r.icon}</div>`}<div><div class="cn">${esc(r.name)} <span class="cm">${esc(r.en)} · ${esc(packName(r.pack))} · 最多 ${r.max} 张</span></div><div class="cd">${esc(r.desc)}</div></div></div>`;
   }
-  h+=`<h3>🧝 湖中仙女</h3><div class="ce"><div class="ic">🧝</div><div class="cd">开局给队长右手边的人。第 2、3、4 任务结算后,持有者验一名玩家的阵营(只有自己看到结果),标记交给被验者;用过湖中仙女的人不能再被验。推荐 7 人以上,增强好人。</div></div>`;
+  h+=`<h3>🧝 湖中仙女</h3><div class="ce"><div class="ic">🧝</div><div class="cd">开局给队长的上一位(座位号 −1,也就是最后才轮到当队长的人)。第 2、3、4 任务结算后,持有者验一名玩家的阵营(只有自己看到结果),标记交给被验者;用过湖中仙女的人不能再被验。推荐 7 人以上,增强好人。</div></div>`;
   h+=`<h3>⚔️ 王者之剑</h3><div class="ce"><div class="ic">⚔️</div><div class="cd">队长组队时把剑给队内一名非队长队员。任务卡收齐、翻开前,持剑者可指定一名其他队员把已出的卡换成另一张,并只有持剑者看到被换掉的原卡。</div></div>`;
   h+=`<h3>🔄 兰斯洛特变体</h3><div class="ce"><div class="ic">🔄</div><div class="cd">${Object.values(DATA.lancelotModes).map(esc).join("<br>")}</div></div>`;
   h+=`<h3>🃏 任务卡种类</h3><div class="ce"><div class="ic">🃏</div><div class="cd">${Object.entries(DATA.cards||{}).map(([k,c])=>`${c.icon} <b>${esc(c.name)}</b>:${c.val==="magic"?"单独计数,奇数张反转任务结果":"按「"+(c.val==="success"?"成功":"失败")+"」计"}${c.who?"(只有 "+c.who.map(rn).join("/")+" 能出)":""}`).join("<br>")}<br>翻开后所有卡种类公开(洗乱,不知谁出);每任务的好信/坏信张数是公开标记。</div></div>`;
@@ -260,17 +280,40 @@ function openCodex(focus){
   if(focus){ const e=$("#cx-"+focus); e&&e.scrollIntoView({block:"center"}); }
 }
 function openBigImg(f,title){ modal={t:"img"}; $("#modal").innerHTML=`<div class="mask" data-a="closeMask"><div class="sheet"><h2>${esc(title||"")}<span class="x" data-a="close">×</span></h2><img class="full" src="${esc(imgUrl(f))}" alt=""/></div></div>`; }
+const shortName=s=>{ const n=nameOf(s); return n.length>7?n.slice(0,6)+"…":n; };
+// 座位小标签:金底座位号 + 名字(t=队员蓝框,l=队长白圈)
+const pchip=(n,e)=>{ const s=state.seats[n]; return `<span class="pchip${e&&e.team.includes(n)?" t":""}${e&&e.leader===n?" l":""}" title="${n}号 ${esc(s?nameOf(s):"")}${e&&e.leader===n?" · 队长":""}${e&&e.team.includes(n)?" · 队员":""}"><b>${n}</b><span>${esc(s?shortName(s):"")}</span></span>`; };
+// 投票记录:行 = 玩家(座位号 + 名字),列 = 每一次投票,所以每个人的票一定和自己的名字在同一行
 function openHistory(){
   modal={t:"hist"};
-  const seats=seatsArr();
-  let h=`<div class="mask" data-a="closeMask"><div class="sheet"><h2>🗳️ 投票记录<span class="x" data-a="close">×</span></h2><div class="hist">`;
-  h+=`<div class="hr" style="color:var(--fg-soft)"><span style="width:58px"></span>${seats.map(s=>`<span class="v" style="border:1px solid var(--line)">${s.seatNo}</span>`).join("")}</div>`;
-  for(const e of state.history) h+=`<div class="hr"><span class="q ${e.approved?"success":"fail"}" title="第 ${e.quest} 任务第 ${e.attempt} 次">Q${e.quest}·${e.attempt}</span>${seats.map(s=>`<span class="v ${e.votes[s.seatNo]?"y":"n"}${e.team.includes(s.seatNo)?" t":""}${e.leader===s.seatNo?" l":""}" title="${s.seatNo}号${e.leader===s.seatNo?" 队长":""}${e.team.includes(s.seatNo)?" 队员":""}">${e.votes[s.seatNo]?"✓":"✗"}</span>`).join("")}${e.excalibur!=null?`<span class="chip">⚔️${e.excalibur}</span>`:""}</div>`;
-  if(!state.history.length) h+=`<div class="hint">还没有投票。</div>`;
-  h+=`</div><div class="hint">绿✓赞成 / 红✗反对;蓝圈=队员,金边=队长。</div>`;
+  const seats=seatsArr(), H=state.history;
+  let h=`<div class="mask" data-a="closeMask"><div class="sheet"><h2>🗳️ 投票记录<span class="x" data-a="close">×</span></h2>`;
+  if(!H.length) h+=`<div class="hint">还没有投票。</div>`;
+  else {
+    const qs=i=>i===0||H[i].quest!==H[i-1].quest?" qs":"";
+    h+=`<div class="hist" id="histWrap"><table class="ht"><thead><tr><th>玩家</th>${H.map((e,i)=>`<th class="${qs(i).trim()}" title="第 ${e.quest} 任务第 ${e.attempt} 车 · 队长 ${e.leader}号 · ${e.forced?"必发车,没有投票":e.approved?"通过":"否决"}"><span class="hq ${e.forced?"forced":e.approved?"ok":"no"}">${e.quest}-${e.attempt}</span><small>${e.forced?"必发":e.approved?"通过":"否决"}</small></th>`).join("")}</tr></thead><tbody>`;
+    for(const s of seats){ const n=s.seatNo;
+      h+=`<tr class="${state.youHold.includes(n)?"mine":""}"><td title="${n}号 ${esc(nameOf(s))}"><b>${n}</b> ${esc(shortName(s))}</td>${H.map((e,i)=>{ const cls=(e.team.includes(n)?" t":"")+(e.leader===n?" l":""); return `<td class="${qs(i).trim()}">${e.forced?`<span class="v na${cls}">${e.leader===n?"👑":e.team.includes(n)?"·":""}</span>`:`<span class="v ${e.votes[n]?"y":"n"}${cls}">${e.votes[n]?"✓":"✗"}</span>`}</td>`; }).join("")}</tr>`; }
+    h+=`</tbody><tfoot><tr><td>赞:反</td>${H.map((e,i)=>{ const y=Object.values(e.votes).filter(Boolean).length; return `<td class="${qs(i).trim()}">${e.forced?"—":y+":"+(Object.keys(e.votes).length-y)}</td>`; }).join("")}</tr></tfoot></table></div>
+      <div class="hint">每行是一名玩家,每列是一次投票(任务-第几车)。绿 ✓ 赞成 / 红 ✗ 反对;蓝圈 = 这一车的队员,金边 = 队长;黄色列 = 必发车(不投票)。列多了可以左右滑。</div>`;
+  }
   if(state.lady&&state.lady.history.length) h+=`<h2 style="margin-top:12px">🧝 湖中仙女</h2>`+state.lady.history.map(x=>`<div class="ln" style="font-size:13px">第 ${x.quest} 任务后:${x.by}号 验了 ${x.target}号</div>`).join("");
   h+=`</div></div>`;
   $("#modal").innerHTML=h;
+  const w=$("#histWrap"); if(w) w.scrollLeft=w.scrollWidth; // 默认停在最近一次
+}
+// 最近一次投票的结果卡(对局页常驻):赞成 / 反对各一行,座位号 + 名字
+function viewLastVote(){
+  const H=state.history; if(!H||!H.length||state.phase==="vote") return "";
+  const e=H[H.length-1], seats=seatsArr().map(s=>s.seatNo);
+  let h=`<div class="card lastvote"><h2>🗳️ 上一次投票 <span class="tag">第 ${e.quest} 任务 · 第 ${e.attempt} 车</span></h2>
+    <div style="font-size:13px">队长 ${pchip(e.leader)} 的队伍:${e.team.map(n=>pchip(n)).join(" ")}${e.excalibur!=null?` · ⚔️ ${e.excalibur}号`:""}${e.watch!=null?` · ⌚ ${e.watch}号`:""}</div>`;
+  if(e.forced) h+=`<div class="hint">🚩 必发车:没有投票,直接出发。</div>`;
+  else { const ys=seats.filter(n=>e.votes[n]===true), ns=seats.filter(n=>e.votes[n]===false);
+    h+=`<div class="lv"><span class="lb y">赞成 ${ys.length}</span><span class="ps">${ys.map(n=>pchip(n,e)).join("")||'<span class="hint" style="margin:0">无</span>'}</span></div>
+      <div class="lv"><span class="lb n">反对 ${ns.length}</span><span class="ps">${ns.map(n=>pchip(n,e)).join("")||'<span class="hint" style="margin:0">无</span>'}</span></div>
+      <div class="hint">${e.approved?"✅ 通过":"❌ 否决"} · 蓝框 = 这一车的队员,白圈 = 队长。<a href="javascript:void 0" data-a="hist">全部投票记录</a></div>`; }
+  return h+`</div>`;
 }
 
 /* ============ 渲染 ============ */
@@ -313,7 +356,7 @@ function viewSetup(){
     h+=`<div class="seat${mine?" mine":""}"><span class="st">${s.seatNo}</span><span class="grow"><span class="who">${held?esc(nameOf(s))+(mine?" (我)":""):"空位"}</span></span>
       ${mine?`<button class="xs ghost" data-a="release" data-s="${s.seatNo}">离座</button>`:held?`<button class="xs ghost" data-a="takeover" data-s="${s.seatNo}">替换</button>`:`<button class="xs primary" data-a="claim" data-s="${s.seatNo}">落座</button>`}</div>`;
   }
-  h+=`</div><div class="row" style="margin-top:6px"><button class="sm ghost" data-a="addSeat">＋ 加座位</button><button class="sm ghost" data-a="removeSeat">－ 减座位</button><span class="hint">座位号顺时针排;一台手机可代持多个座位。</span></div></div>`;
+  h+=`</div><div class="row" style="margin-top:6px"><button class="sm ghost" data-a="addSeat">＋ 加座位</button><button class="sm ghost" data-a="removeSeat">－ 减座位</button><span class="hint">圆桌按逆时针排座(1 号在正上方,往左是 2 号,同三国杀);一台手机可代持多个座位。</span></div></div>`;
   // 角色配置
   const cnt={}; for(const k of state.roles) cnt[k]=(cnt[k]||0)+1;
   const evil=state.roles.filter(k=>rteam(k)==="evil").length, good=state.roles.length-evil, chk=state.rolesCheck||{};
@@ -334,6 +377,7 @@ function viewSetup(){
     <label class="inl"><input type="checkbox" id="cf-excalibur" ${c.excalibur?"checked":""} style="width:auto">⚔️ 王者之剑(队长指定持剑队员,可换一张已出的任务卡)</label>
     <label class="inl"><input type="checkbox" id="cf-msgKnow" ${c.msgKnow?"checked":""} style="width:auto">💌 资深信使开局知道初级信使(有信使时生效)</label>
     <label class="inl"><input type="checkbox" id="cf-sorcererHidden" ${c.sorcererHidden?"checked":""} style="width:auto">🪄 坏巫师不亮相:梅林看不到他(有坏巫师时生效)</label>
+    <label>🚩 流车上限(同一个任务里队伍连续被否决)<select id="cf-forceAt" style="margin-top:4px">${[[3,"第 3 车必发(否决 2 次后,下一位队长的队伍不投票直接出发)"],[4,"第 4 车必发"],[5,"第 5 车必发"],[2,"第 2 车必发"],[0,"官方规则:连续 5 次否决,坏人直接获胜"]].map(([v,t])=>`<option value="${v}" ${(c.forceAt||0)===v?"selected":""}>${t}</option>`).join("")}</select></label>
     <label>🏇 兰斯洛特规则(角色里有兰斯洛特时生效)<select id="cf-lancelot" style="margin-top:4px">${Object.entries(DATA.lancelotModes).map(([k,v])=>`<option value="${k}" ${c.lancelot===k?"selected":""}>${esc(v)}</option>`).join("")}</select></label>
     <div class="hint">本机改动即时同步给全房。</div></div>`;
   h+=`<div class="card"><button class="primary" style="width:100%;padding:12px;font-size:16px" data-a="start" ${chk.ok?"":"disabled"}>🗡️ 开始游戏(发身份)</button>
@@ -352,6 +396,7 @@ function viewGame(){
   else if(state.phase==="recruit") h+=viewRecruit();
   else if(state.phase==="assassin") h+=viewAssassin();
   else if(state.phase==="over") h+=viewResult();
+  if(state.phase!=="over") h+=viewLastVote();
   h+=viewMyRoles();
   if(state.phase!=="over") h+=`<div class="card"><div class="row"><button class="sm ghost" data-a="newGame">终止本局,回到准备</button></div></div>`;
   return h;
@@ -361,7 +406,7 @@ function viewTracks(){
   for(const q of state.quests){ const cur=q.no===state.questNo&&state.phase!=="over";
     const sub=q.result?`${q.fails} 失败${q.flipped?" ✨":""}${q.letterEffect?" ✉️":""}`:q.size+" 人";
     h+=`<div class="q ${q.result||""}${cur?" cur":""}" title="第 ${q.no} 任务 ${q.size} 人${q.twoFails?",需两张失败":""}${q.flipped?";魔法反转了结果":""}${q.letterEffect?";信件结算:"+({minus:"去掉一张失败",plus:"加一张失败",cancel:"抵消"})[q.letterEffect]:""}">${q.twoFails?`<span class="tf">2败</span>`:""}${q.result?(q.result==="success"?"✓":"✗"):q.size}<small>${sub}</small></div>`; }
-  h+=`</div><div class="vtrack"><span class="lb">否决</span>${[1,2,3,4,5].map(i=>`<i class="${i<=state.voteTrack?"done":""}${i===5?" five":""}">${i}</i>`).join("")}${state.lancelot&&state.lancelot.mode!=="know"?`<span class="chip" style="margin-left:6px" title="兰斯洛特阵营卡">🏇 ${state.lancelot.mode==="preset"?state.lancelot.preset.map((c,i)=>(i+1)+(c==="switch"?"换":"-")).join(" "):state.lancelot.drawn.map(c=>c==="switch"?"换":"-").join(" ")||"…"}${state.lancelot.switched?" · 已互换":""}</span>`:""}${state.letters?`<span class="chip" style="margin-left:6px" title="场上信件:第 5 任务翻开后 ≥3 好信去一张失败 / ≥2 坏信加一张失败 / 都满足抵消">💌 ${state.letters.good} · 📨 ${state.letters.evil}</span>`:""}</div>`;
+  h+=`</div><div class="vtrack"><span class="lb" title="${state.config.forceAt?`同一任务第 ${state.config.forceAt} 车必发`:"连续 5 次否决坏人直接获胜"}">第几车</span>${Array.from({length:state.config.forceAt||5},(_,k)=>k+1).map(i=>{ const lim=state.config.forceAt||5, cur=state.phase!=="over"&&i===state.voteTrack+1&&(state.phase==="teamBuild"||state.phase==="vote"); return `<i class="${i<=state.voteTrack?"done":""}${cur?" cur":""}${i===lim?(state.config.forceAt?" go":" five"):""}" title="${i<=state.voteTrack?"已否决":i===lim?(state.config.forceAt?"必发车":"这一车再否决坏人获胜"):""}">${i===lim&&state.config.forceAt?"发":i}</i>`; }).join("")}${state.lancelot&&state.lancelot.mode!=="know"?`<span class="chip" style="margin-left:6px" title="兰斯洛特阵营卡">🏇 ${state.lancelot.mode==="preset"?state.lancelot.preset.map((c,i)=>(i+1)+(c==="switch"?"换":"-")).join(" "):state.lancelot.drawn.map(c=>c==="switch"?"换":"-").join(" ")||"…"}${state.lancelot.switched?" · 已互换":""}</span>`:""}${state.letters?`<span class="chip" style="margin-left:6px" title="场上信件:第 5 任务翻开后 ≥3 好信去一张失败 / ≥2 坏信加一张失败 / 都满足抵消">💌 ${state.letters.good} · 📨 ${state.letters.evil}</span>`:""}</div>`;
   return h;
 }
 function selectable(){ // 当前我可点哪些座位
@@ -376,7 +421,8 @@ function selectable(){ // 当前我可点哪些座位
 function viewTable(){
   const seats=seatsArr(), N=seats.length, over=state.phase==="over", r=state.result, q=state.phase==="quest"?curQ():null;
   const sets=selectable();
-  const lastVote=state.phase==="teamBuild"&&state.history.length&&state.history[state.history.length-1].quest===state.questNo?state.history[state.history.length-1]:null;
+  const lastH=state.history.length?state.history[state.history.length-1]:null;
+  const lastVote=lastH&&!lastH.forced&&lastH.quest===state.questNo&&(state.phase==="teamBuild"||state.phase==="quest")?lastH:null;
   let h=`<div class="table" id="table">`;
   seats.forEach((s,i)=>{
     const mine=state.youHold.includes(s.seatNo);
@@ -393,7 +439,7 @@ function viewTable(){
     if(s.recruited&&!over) inner+=`<div class="bd5" title="被招募:已转为坏人,代替刺客刺杀">🤝</div>`;
     if(state.phase==="vote"&&s.voted) inner+=`<div class="bd4" title="已投票">✓</div>`;
     if(q&&q.sub==="play"&&s.onTeam) inner+=`<div class="bd4" title="${s.played?"已出卡":"未出卡"}">${s.played?"🂠":"…"}</div>`;
-    if(lastVote) inner+=`<div class="vt ${lastVote.votes[s.seatNo]?"y":"n"}" title="上次投票">${lastVote.votes[s.seatNo]?"赞":"反"}</div>`;
+    if(lastVote) inner+=`<div class="vtag ${lastVote.votes[s.seatNo]?"y":"n"}" title="上次投票">${lastVote.votes[s.seatNo]?"赞":"反"}</div>`;
     if(dead) inner+=`<div class="dead-x" title="被刺">🗡️</div>`;
     h+=`<div class="${cls}" data-a="seatClick" data-s="${s.seatNo}" data-i="${i}" data-n="${N}">${inner}</div>`;
   });
@@ -414,7 +460,7 @@ function viewTable(){
 let modalSel=null; // 湖中仙女/刺客/王者之剑 的点选
 function layoutTable(){
   const t=$("#table"); if(!t) return;
-  for(const el of t.querySelectorAll(".pc")){ const i=+el.dataset.i, N=+el.dataset.n; const a=-Math.PI/2+2*Math.PI*i/N; el.style.left=(50+41*Math.cos(a))+"%"; el.style.top=(50+41*Math.sin(a))+"%"; }
+  for(const el of t.querySelectorAll(".pc")){ const i=+el.dataset.i, N=+el.dataset.n; const a=-Math.PI/2-2*Math.PI*i/N; /* 逆时针:1 号正上方,2 号在它左边(同三国杀的座次) */ el.style.left=(50+41*Math.cos(a))+"%"; el.style.top=(50+41*Math.sin(a))+"%"; }
 }
 function seatTabs(){ const ms=mySeats(); if(ms.length<2) return ""; return `<div class="tabs">${ms.map(x=>`<button class="sm ${x===actSeat?"on":""}" data-a="actSeat" data-s="${x}">${x}号</button>`).join("")}</div>`; }
 function noSeat(){ return `<div class="card"><div class="hint">你没有座位,只能围观。</div></div>`; }
@@ -423,19 +469,19 @@ function viewTeamBuild(){
   const ms=mySeats(); if(!ms.length) return noSeat();
   const n=curActSeat(), q=curQ();
   let h=`<div class="card"><h2>🏰 第 ${state.questNo} 任务 · 组队 <span class="tag">${q.size} 人${q.twoFails?" · 需两张失败":""}</span></h2>`+seatTabs();
-  if(state.leader!==n){ h+=`<div class="hint">队长 <b>${state.leader}号</b> 正在组队。${state.voteTrack?`本任务已否决 ${state.voteTrack} 次,第 5 次否决坏人直接获胜。`:""}</div></div>`; return h; }
-  h+=`<div class="panel"><div class="ti">你是队长 👑</div><div class="tp">点圆桌上的座位选 ${q.size} 名队员(可含自己)。已选:${teamSel.length?teamSel.map(x=>x+"号").join("、"):"—"}</div>`;
+  if(state.leader!==n){ h+=`<div class="hint">队长 <b>${state.leader}号</b> 正在组队。${state.forcedNext?`<b style="color:var(--amber)">🚩 这是第 ${state.voteTrack+1} 车,必发:队长定好队伍后不投票,直接出发。</b>`:state.voteTrack?`本任务已否决 ${state.voteTrack} 次,${state.config.forceAt?`第 ${state.config.forceAt} 车必发`:"第 5 次否决坏人直接获胜"}。`:""}</div></div>`; return h; }
+  h+=`<div class="panel"><div class="ti">你是队长 👑${state.forcedNext?` · 🚩 第 ${state.voteTrack+1} 车必发`:""}</div><div class="tp">${state.forcedNext?`<b style="color:var(--amber)">这一车不投票,你定的队伍直接出发。</b><br>`:""}点圆桌上的座位选 ${q.size} 名队员(可含自己)。已选:${teamSel.length?teamSel.map(x=>x+"号").join("、"):"—"}</div>`;
   if(state.config.excalibur) h+=`<div class="tp" style="margin-top:6px">⚔️ 王者之剑给:${teamSel.filter(x=>x!==n).map(x=>`<button class="xs ${exSel===x?"on":""}" data-a="exSel" data-s="${x}">${x}号</button>`).join(" ")||"(先选队员;不能给自己)"}</div>`;
   if(state.watchNeeded) h+=`<div class="tp" style="margin-top:6px">⌚ 手表给(持表者不能出盗贼卡):${teamSel.map(x=>`<button class="xs ${watchSel===x?"on":""}" data-a="watchSel" data-s="${x}">${x}号</button>`).join(" ")||"(先选队员;可以给自己)"}</div>`;
   const ready=teamSel.length===q.size&&(!state.config.excalibur||(exSel!=null&&teamSel.includes(exSel)))&&(!state.watchNeeded||(watchSel!=null&&teamSel.includes(watchSel)));
-  h+=`<div class="row" style="margin-top:8px"><button class="primary" data-a="propose" ${ready?"":"disabled"}>提议这支队伍,开始投票</button><button class="ghost" data-a="clearTeam">清空</button></div></div></div>`;
+  h+=`<div class="row" style="margin-top:8px"><button class="primary" data-a="propose" ${ready?"":"disabled"}>${state.forcedNext?"🚩 就这支队伍,直接出发":"提议这支队伍,开始投票"}</button><button class="ghost" data-a="clearTeam">清空</button></div></div></div>`;
   return h;
 }
 function viewVote(){
   const ms=mySeats(); if(!ms.length) return noSeat();
   const n=curActSeat(), s=state.seats[n], p=state.proposal;
   let h=`<div class="card secret"><h2>🗳️ 投票 <span class="tag">${n}号</span></h2>`+seatTabs();
-  h+=`<div class="panel"><div class="ti">${state.leader}号 提议:${p.team.map(x=>x+"号").join("、")}${p.excalibur!=null?` · ⚔️ ${p.excalibur}号`:""}${p.watch!=null?` · ⌚ ${p.watch}号`:""}</div><div class="tp">赞成过半才通过,平票=否决。本任务已否决 ${state.voteTrack} 次。${s.vote!=null?`<b style="color:var(--amber)">你已投「${s.vote?"赞成":"反对"}」</b>(全员投完一起亮票,投完前可改)`:""}</div>
+  h+=`<div class="panel"><div class="ti">${state.leader}号 提议:${p.team.map(x=>x+"号").join("、")}${p.excalibur!=null?` · ⚔️ ${p.excalibur}号`:""}${p.watch!=null?` · ⌚ ${p.watch}号`:""}</div><div class="tp">赞成过半才通过,平票=否决。这是本任务第 ${state.voteTrack+1} 车${state.config.forceAt?`(第 ${state.config.forceAt} 车必发)`:"(第 5 次否决坏人直接获胜)"}。${s.vote!=null?`<b style="color:var(--amber)">你已投「${s.vote?"赞成":"反对"}」</b>(全员投完一起亮票,投完前可改)`:""}</div>
     <div class="bigbtns"><button class="ok ${s.vote===true?"":"ghost"}" data-a="vote" data-v="1">👍 赞成</button><button class="danger ${s.vote===false?"":"ghost"}" data-a="vote" data-v="0">👎 反对</button></div></div>`;
   h+=`<div class="hint">已投 ${p.votedCount}/${seatsArr().length}。</div></div>`;
   return h;
@@ -580,6 +626,7 @@ document.addEventListener("change",e=>{
   const k=t.id.slice(3);
   if(t.type==="checkbox") return sendConfig({[k]:t.checked});
   if(k==="lancelot") return sendConfig({lancelot:t.value});
+  if(k==="forceAt") return sendConfig({forceAt:+t.value});
 });
 document.getElementById("rcNow").onclick=()=>RC.reconnectNow();
 render();
