@@ -838,6 +838,302 @@ function huashenIds() {
 }
 lib.sgsFriends = Object.assign(lib.sgsFriends || {}, { huashenIds });
 
+// ---------------------------------------------------------------------------------------------
+// ⑩ 投降(用户 2026-12-05):场上只剩两个阵营时,一方可以发起投降表决;本阵营存活者里同意的人数达到半数(向上取整)
+//    即投降成功,直接进入结算,对方阵营获胜。只做了身份模式(标准 / 明忠 / 暴虐无道 / 大忠似奸 / 失心疯 / 无间道)。
+//    - 表决在牌局事件流之外进行(弹窗 + 自定义消息 sgsSurrender),不打断当前结算;票数由房主端统计。
+//    - 电脑、掉线的队友视为同意;失心疯里「失心」的角色不知道自己的身份,不参与也不计入人数。
+//    - 弹窗不写是谁发起的(身份局里队友之间本来互不知道身份)。表决没通过,该阵营 2 分钟内不能再发起。
+// ---------------------------------------------------------------------------------------------
+const SURRENDER_VOTE_MS = 30000;
+const SURRENDER_COOLDOWN_MS = 120000;
+const SURRENDER_CAMP_NAME = { zhu: "主公方", fan: "反贼方", nei: "内奸", commoner: "平民", l: "龙军", t: "虎军", zheng: "诤臣", ni: "逆乱", jianzhe: "间者", zhong: "忠臣方", jianchen: "奸臣方", yijun: "义军" };
+
+/** 一名角色所属的阵营(胜负共进退的一组);不支持的模式 / 身份返回 null */
+function surrenderCamp(player) {
+	const id = player && player.identity;
+	if (typeof id !== "string" || get.mode() !== "identity") {
+		return null;
+	}
+	switch (_status.mode) {
+		case "wujian":
+			if (!/^[lt](Zhu|Wei|Gui)$/.test(id)) return null;
+			return id.endsWith("Gui") ? (id[0] === "l" ? "t" : "l") : id[0];
+		case "baonue":
+			if (id === "jianzhe") return "jianzhe:" + player.playerid;
+			return ["zhu", "zheng", "ni"].includes(id) ? id : null;
+		case "dazhong":
+			if (id === "zhu") {
+				// 昏君跟谁走看奸臣阵亡时分的线;还没分线时自成一方
+				return _status.dazhongLine === "fanran" ? "zhong" : _status.dazhongLine === "hunyong" ? "jianchen" : "zhu";
+			}
+			return ["zhong", "jianchen", "yijun"].includes(id) ? id : null;
+		case "purple":
+		case "stratagem":
+			return null;
+		default:
+			if (id === "zhu" || id === "zhong" || id === "mingzhong") return "zhu";
+			if (id === "fan") return "fan";
+			if (id === "nei" || id === "commoner") return id + ":" + player.playerid;
+			return null;
+	}
+}
+function surrenderCampName(camp) {
+	const key = String(camp).split(":")[0];
+	if (_status.mode === "dazhong" && key === "zhu") return "昏君";
+	if (_status.mode === "baonue" && key === "zhu") return "暴君";
+	if (_status.mode === "shixin") return { zhu: "教主方", fan: "官兵方", nei: "内奸" }[key] || SURRENDER_CAMP_NAME[key] || key;
+	return SURRENDER_CAMP_NAME[key] || key;
+}
+// 失心疯里失心的角色:不知道自己身份,不参与表决
+const surrenderBlind = player => _status.mode === "shixin" && !_status.shixinRevealAll && !!(player.storage && player.storage.shixin_lost);
+// 真人且连着线(房主自己 / 单机的自己算真人);电脑和掉线的不用问
+const surrenderHuman = player => (player === game.me ? true : typeof player.isOnline === "function" && player.isOnline());
+// 注意:客人端的 _status.waitingForPlayer 开局后也一直是 true,不能拿来判断;有人的回合开始过就算在局里
+const surrenderInGame = () => !!(ui.arena && game.me && game.players && game.players.length > 1 && !_status.over && (_status.currentPhase || game.phaseNumber > 0));
+
+function surrenderTell(player, type, ...args) {
+	if (!player) return;
+	if (player === game.me) {
+		surrenderClient(type, ...args);
+	} else if (typeof player.isOnline2 === "function" && player.isOnline2()) {
+		player.send("sgsSurrender", type, ...args);
+	}
+}
+
+// ---- 房主端:发起 / 计票 / 结束 ----
+function surrenderRequest(player) {
+	if (game.online || !surrenderInGame() || !player || !game.players.includes(player)) {
+		return;
+	}
+	const toast = text => surrenderTell(player, "toast", text);
+	const camp = surrenderCamp(player);
+	if (!camp || game.players.some(current => !surrenderCamp(current))) {
+		return toast("当前模式不支持投降");
+	}
+	if (surrenderBlind(player)) {
+		return toast("你现在还不知道自己的身份，不能发起投降");
+	}
+	const vote = _status.sgsSurrender;
+	if (vote) {
+		return vote.camp === camp ? surrenderVote(player, true) : toast("已有投降表决在进行，请稍候");
+	}
+	const camps = new Set(game.players.map(surrenderCamp));
+	if (camps.size !== 2) {
+		return toast("场上不是只剩两个阵营，现在不能投降");
+	}
+	const cooldown = ((_status.sgsSurrenderCd || {})[camp] || 0) - Date.now();
+	if (cooldown > 0) {
+		return toast(`本阵营刚表决过，${Math.ceil(cooldown / 1000)} 秒后才能再次发起`);
+	}
+	const members = game.players.filter(current => surrenderCamp(current) === camp && !surrenderBlind(current));
+	const need = Math.ceil(members.length / 2);
+	const state = { camp, members, need, yes: [player], no: [], timer: null };
+	_status.sgsSurrender = state;
+	for (const member of members) {
+		if (member !== player && !surrenderHuman(member)) {
+			state.yes.push(member);
+		}
+	}
+	if (surrenderTally()) {
+		return;
+	}
+	state.timer = setTimeout(() => surrenderFinish(false), SURRENDER_VOTE_MS + 1500);
+	toast(`已发起投降表决：本阵营存活 ${members.length} 人，需要 ${need} 人同意，等待队友表态`);
+	for (const member of members) {
+		if (!state.yes.includes(member)) {
+			surrenderTell(member, "ask", { total: members.length, need, yes: state.yes.length, ms: SURRENDER_VOTE_MS });
+		}
+	}
+}
+function surrenderVote(player, agree) {
+	const state = _status.sgsSurrender;
+	if (game.online || !state || !state.members.includes(player) || state.yes.includes(player) || state.no.includes(player)) {
+		return;
+	}
+	(agree ? state.yes : state.no).push(player);
+	surrenderTally();
+}
+/** 票数够了 / 不可能够了就收场,返回是否已收场 */
+function surrenderTally() {
+	const state = _status.sgsSurrender;
+	if (!state) return true;
+	if (state.yes.length >= state.need) {
+		surrenderFinish(true);
+		return true;
+	}
+	if (state.members.length - state.no.length < state.need) {
+		surrenderFinish(false);
+		return true;
+	}
+	return false;
+}
+function surrenderFinish(ok) {
+	const state = _status.sgsSurrender;
+	if (!state) return;
+	clearTimeout(state.timer);
+	_status.sgsSurrender = null;
+	for (const member of state.members) {
+		surrenderTell(member, "close");
+	}
+	if (_status.over) return;
+	if (!ok) {
+		_status.sgsSurrenderCd = Object.assign(_status.sgsSurrenderCd || {}, { [state.camp]: Date.now() + SURRENDER_COOLDOWN_MS });
+		for (const member of state.members) {
+			surrenderTell(member, "toast", `投降表决未通过（同意 ${state.yes.length} 人，需要 ${state.need} 人）`);
+		}
+		return;
+	}
+	const everyone = game.players.concat(game.dead);
+	const winCamp = game.players.map(surrenderCamp).find(camp => camp && camp !== state.camp);
+	const winners = everyone.filter(current => surrenderCamp(current) === winCamp);
+	const losers = everyone.filter(current => !winners.includes(current));
+	game.broadcastAll(
+		(winner, loser) => {
+			_status.winner = winner;
+			_status.loser = loser;
+		},
+		winners,
+		losers
+	);
+	// 表决是在事件流之外结束对局的,这时可能有人正停在出牌 / 响应的提示上:先把各端的选牌状态和按钮收掉,免得结算画面上还留着「结束回合」
+	game.broadcastAll(() => {
+		try {
+			if (_status.imchoosing) {
+				if (typeof game.uncheck == "function") game.uncheck();
+				_status.imchoosing = false;
+			}
+			if (ui.confirm && ui.confirm.close) ui.confirm.close();
+			if (ui.control) Array.from(ui.control.childNodes).forEach(node => node.close && node.close());
+		} catch (e) { /* 只是清界面 */ }
+	});
+	game.log(`#y${surrenderCampName(state.camp)}`, "投降，", `#g${surrenderCampName(winCamp)}`, "获胜");
+	const me = game.me._trueMe || game.me;
+	game.showIdentity();
+	game.over(winners.includes(me));
+}
+
+// ---- 客户端:弹窗 / 提示(房主自己也走这里) ----
+function surrenderDialog(text, buttons, ms) {
+	surrenderCloseDialog();
+	const box = document.createElement("div");
+	box.id = "sgs-surrender-box";
+	box.style.cssText = "position:fixed;left:50%;top:22%;transform:translateX(-50%);z-index:9999;min-width:240px;max-width:80vw;padding:14px 18px;border-radius:10px;background:rgba(30,26,22,.94);color:#f3e9d2;box-shadow:0 4px 18px rgba(0,0,0,.55);font-size:16px;line-height:1.5;text-align:center";
+	const msg = document.createElement("div");
+	msg.textContent = text;
+	box.appendChild(msg);
+	const tip = document.createElement("div");
+	tip.style.cssText = "font-size:13px;opacity:.7;margin-top:4px";
+	box.appendChild(tip);
+	const row = document.createElement("div");
+	row.style.cssText = "display:flex;gap:12px;justify-content:center;margin-top:12px";
+	let done = false;
+	const finish = fn => {
+		if (done) return;
+		done = true;
+		clearInterval(box._timer);
+		box.remove();
+		if (fn) fn();
+	};
+	for (const [label, fn, primary] of buttons) {
+		const btn = document.createElement("div");
+		btn.textContent = label;
+		btn.style.cssText = `cursor:pointer;padding:6px 22px;border-radius:6px;border:1px solid rgba(243,233,210,.5);background:${primary ? "rgba(170,60,45,.9)" : "rgba(255,255,255,.1)"}`;
+		const hit = e => {
+			e.preventDefault();
+			e.stopPropagation();
+			finish(fn);
+		};
+		btn.addEventListener("click", hit);
+		btn.addEventListener("touchend", hit);
+		row.appendChild(btn);
+	}
+	box.appendChild(row);
+	if (ms) {
+		const end = Date.now() + ms;
+		const tick = () => {
+			const left = Math.ceil((end - Date.now()) / 1000);
+			tip.textContent = `${Math.max(left, 0)} 秒后视为不同意`;
+			if (left <= 0) finish(buttons[buttons.length - 1][1]);
+		};
+		tick();
+		box._timer = setInterval(tick, 500);
+	}
+	document.body.appendChild(box);
+	return box;
+}
+function surrenderCloseDialog() {
+	const box = document.getElementById("sgs-surrender-box");
+	if (box) {
+		clearInterval(box._timer);
+		box.remove();
+	}
+}
+function surrenderSend(type, arg) {
+	if (game.online) {
+		game.send("sgsSurrender", type, arg);
+	} else if (type === "start") {
+		surrenderRequest(game.me);
+	} else if (type === "vote") {
+		surrenderVote(game.me, !!arg);
+	}
+}
+function surrenderClient(type, arg) {
+	if (type === "toast") {
+		ui.create.toast(String(arg));
+	} else if (type === "close") {
+		surrenderCloseDialog();
+	} else if (type === "ask" && arg) {
+		surrenderDialog(
+			`本阵营有人发起了投降（存活 ${arg.total} 人，需要 ${arg.need} 人同意，已有 ${arg.yes} 人同意）。是否同意投降？`,
+			[
+				["同意投降", () => surrenderSend("vote", true), true],
+				["不同意", () => surrenderSend("vote", false)],
+			],
+			arg.ms
+		);
+	}
+}
+function surrenderClick() {
+	if (!surrenderInGame() || game.observe || !game.players.includes(game.me)) {
+		return;
+	}
+	surrenderDialog("发起投降？本阵营存活的人里有半数（向上取整）同意，本局就结束，对方获胜。", [
+		["发起投降", () => surrenderSend("start"), true],
+		["取消", null],
+	]);
+}
+lib.message.server.sgsSurrender = function (type, arg) {
+	if (lib.node && lib.node.observing && lib.node.observing.includes(this)) {
+		return;
+	}
+	const player = lib.playerOL && lib.playerOL[this.id];
+	if (!player) return;
+	if (type === "start") {
+		surrenderRequest(player);
+	} else if (type === "vote") {
+		surrenderVote(player, !!arg);
+	}
+};
+lib.message.client.sgsSurrender = function (type, arg) {
+	surrenderClient(type, arg);
+};
+// 按钮:没有统一的「开局 / 重连 / 结束」钩子,低频轮询。活着、在局里、模式支持才显示
+function refreshSurrenderButton() {
+	try {
+		const show = surrenderInGame() && !game.observe && game.players.includes(game.me) && !!surrenderCamp(game.me);
+		if (show && !ui.sgsSurrender) {
+			ui.sgsSurrender = ui.create.system("投降", surrenderClick, true);
+		} else if (!show && ui.sgsSurrender) {
+			ui.sgsSurrender.remove();
+			delete ui.sgsSurrender;
+			surrenderCloseDialog();
+		}
+	} catch (e) { /* 显示层,出错不影响对局 */ }
+}
+setInterval(refreshSurrenderButton, 1000);
+lib.sgsFriends = Object.assign(lib.sgsFriends || {}, { surrenderCamp, surrenderRequest, surrenderVote });
+
 game.import("play", function () {
 	return {
 		name: "sgs-friends",

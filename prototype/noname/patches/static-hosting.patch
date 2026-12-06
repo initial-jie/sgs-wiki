@@ -3126,7 +3126,7 @@ index 943d3f929..80fd87bf6 100644
  				const read = text => {
  					if (connectionStarted) {
 diff --git a/apps/core/mode/identity.js b/apps/core/mode/identity.js
-index 67fb1b58b..2ea16b570 100644
+index 67fb1b58b..e6308bc23 100644
 --- a/apps/core/mode/identity.js
 +++ b/apps/core/mode/identity.js
 @@ -3,6 +3,594 @@ import html from "dedent";
@@ -4131,7 +4131,18 @@ index 67fb1b58b..2ea16b570 100644
  			if (!game.zhu) {
  				if (get.population("fan") == 0) {
  					switch (me.identity) {
-@@ -1853,8 +2720,8 @@ export default {
+@@ -982,7 +1849,9 @@ export default {
+ 		 */
+ 		checkOnlineResult(player) {
+ 			if (_status.winner && _status.loser) {
+-				if (_status.loser.length === game.players.length) {
++				// 【私用补丁】「输家人数 = 存活人数 → 平局」只对 3v3v2(purple)成立(它的 loser 只含存活者);
++				// 我们的变体和投降把阵亡者也放进 loser,人数碰巧相等时会让所有联机玩家都显示平局
++				if (_status.mode === "purple" && _status.loser.length === game.players.length) {
+ 					return null;
+ 				}
+ 				if (_status.loser.includes(player)) {
+@@ -1853,8 +2722,8 @@ export default {
  						if (event.zhongmode) {
  							identityChoices = ["random", "zhu", "mingzhong", "zhong", "fan", "nei"];
  						} else {
@@ -4142,7 +4153,7 @@ index 67fb1b58b..2ea16b570 100644
  								identityChoices.push("commoner");
  							}
  						}
-@@ -2109,7 +2976,13 @@ export default {
+@@ -2109,7 +2978,13 @@ export default {
  						currentPlayer.identityShown = false;
  					}
  
@@ -4157,7 +4168,7 @@ index 67fb1b58b..2ea16b570 100644
  						for (const currentPlayer of game.players) {
  							delete currentPlayer.special_identity;
  						}
-@@ -2552,7 +3425,13 @@ export default {
+@@ -2552,7 +3427,13 @@ export default {
  						}
  						currentPlayer.identityShown = false;
  					}
@@ -4172,7 +4183,7 @@ index 67fb1b58b..2ea16b570 100644
  						const map = {};
  						const zhongs = game.filterPlayer(current => current.identity === "zhong");
  						const fans = game.filterPlayer(current => current.identity === "fan");
-@@ -2605,6 +3484,7 @@ export default {
+@@ -2605,6 +3486,7 @@ export default {
  								}
  								zhu.setIdentity();
  								zhu.node.identity.classList.remove("guessing");
@@ -4180,7 +4191,7 @@ index 67fb1b58b..2ea16b570 100644
  								me.setIdentity(identity);
  								me.node.identity.classList.remove("guessing");
  								if (me.special_identity) {
-@@ -2618,6 +3498,17 @@ export default {
+@@ -2618,6 +3500,17 @@ export default {
  							currentPlayer.identity
  						);
  					}
@@ -4198,7 +4209,7 @@ index 67fb1b58b..2ea16b570 100644
  
  					let list;
  					const list2 = [];
-@@ -2659,6 +3550,11 @@ export default {
+@@ -2659,6 +3552,11 @@ export default {
  						}
  						(hasZhugong ? list2 : list3).push(name);
  					}
@@ -4210,7 +4221,7 @@ index 67fb1b58b..2ea16b570 100644
  					game.broadcast(availableCharacters => {
  						for (const name in lib.characterReplace) {
  							const replacements = lib.characterReplace[name];
-@@ -2719,7 +3615,22 @@ export default {
+@@ -2719,7 +3617,22 @@ export default {
  							zhuListUnique.sort(lib.sort.character);
  							return zhuListUnique;
  						};
@@ -4234,7 +4245,7 @@ index 67fb1b58b..2ea16b570 100644
  					}
  					const chooseButtonEvent = game.zhu.chooseButton(true);
  					chooseButtonEvent.set("selectButton", lib.configOL.double_character ? 2 : 1);
-@@ -2727,6 +3638,10 @@ export default {
+@@ -2727,6 +3640,10 @@ export default {
  					chooseButtonEvent.set("ai", () => Math.random());
  				},
  				async (event, trigger, player, result) => {
@@ -4245,7 +4256,7 @@ index 67fb1b58b..2ea16b570 100644
  					if (!game.zhu.name) {
  						game.zhu.init(result.links[0], result.links[1]);
  					}
-@@ -2774,6 +3689,9 @@ export default {
+@@ -2774,6 +3691,9 @@ export default {
  				},
  				// step 2
  				async (event, trigger, player) => {
@@ -4255,7 +4266,7 @@ index 67fb1b58b..2ea16b570 100644
  					const list = [];
  					const selectButton = lib.configOL.double_character ? 2 : 1;
  
-@@ -2799,6 +3717,11 @@ export default {
+@@ -2799,6 +3719,11 @@ export default {
  						}
  						list.push([currentPlayer, [str, [event.list.randomRemove(Math.min(num, num2)), "characterx"]], selectButton, true]);
  					}
@@ -4267,7 +4278,7 @@ index 67fb1b58b..2ea16b570 100644
  					game.me.chooseButtonOL(list, (player, result) => {
  						if (game.online || player === game.me) {
  							player.init(result.links[0], result.links[1]);
-@@ -2807,6 +3730,10 @@ export default {
+@@ -2807,6 +3732,10 @@ export default {
  				},
  				// step 3
  				async (event, trigger, player, result) => {
@@ -4278,7 +4289,7 @@ index 67fb1b58b..2ea16b570 100644
  					let shen = [];
  					for (const id in result) {
  						if (result[id] && result[id].links) {
-@@ -2831,6 +3758,11 @@ export default {
+@@ -2831,6 +3760,11 @@ export default {
  							shen.push(lib.playerOL[id]);
  						}
  					}
@@ -4290,7 +4301,7 @@ index 67fb1b58b..2ea16b570 100644
  					event.result2 = result;
  					if (shen.length) {
  						shen = shen.map(currentPlayer => {
-@@ -2957,6 +3889,22 @@ export default {
+@@ -2957,6 +3891,22 @@ export default {
  		fan: "反",
  		commoner: "民",
  		cai: "猜",
@@ -4313,7 +4324,7 @@ index 67fb1b58b..2ea16b570 100644
  		cai2: "猜",
  		rZhu: "主",
  		rZhong: "忠",
-@@ -2980,6 +3928,20 @@ export default {
+@@ -2980,6 +3930,20 @@ export default {
  		nei2: "内奸",
  		fan2: "反贼",
  		commoner2: "平民",
@@ -4334,7 +4345,7 @@ index 67fb1b58b..2ea16b570 100644
  		random2: "随机",
  		enemy: "敌",
  		friend: "友",
-@@ -2998,6 +3960,16 @@ export default {
+@@ -2998,6 +3962,16 @@ export default {
  		ai_strategy_5: "天使",
  		ai_strategy_6: "仇主",
  		yexinbilu: "野心毕露",
@@ -4351,7 +4362,7 @@ index 67fb1b58b..2ea16b570 100644
  		stratagem_insight: "洞察",
  		sixiang_zhuque: "朱雀",
  		sixiang_xuanwu: "玄武",
-@@ -3102,6 +4074,40 @@ export default {
+@@ -3102,6 +4076,40 @@ export default {
  				if (_status.mode === "stratagem") {
  					return;
  				}
@@ -4392,7 +4403,7 @@ index 67fb1b58b..2ea16b570 100644
  				if (_status.mode === "purple") {
  					if (source) {
  						if (this.identity === "rZhu" || this.identity === "bZhu") {
-@@ -3133,6 +4139,29 @@ export default {
+@@ -3133,6 +4141,29 @@ export default {
  						});
  					}
  				}
@@ -4422,7 +4433,27 @@ index 67fb1b58b..2ea16b570 100644
  				if (this.identity === "fan" && source) {
  					source.draw(3);
  				} else if (this.identity === "commoner" && source) {
-@@ -3400,6 +4429,39 @@ export default {
+@@ -3249,17 +4280,8 @@ export default {
+ 					game.zhu.playerfocus(1000);
+ 				}
+ 
+-				if (!_status.over) {
+-					let giveup;
+-					if (get.population("fan") + get.population("nei") === 1) {
+-						giveup = game.players.find(current => current.identity === "fan" || current.identity === "nei");
+-					} else if (get.population("zhong") + get.population("mingzhong") + get.population("nei") === 0) {
+-						giveup = game.zhu;
+-					}
+-					if (giveup) {
+-						giveup.showGiveup();
+-					}
+-				}
++				// 【私用补丁】上游在某一方只剩一人时给他一个「投降」按钮(点了立刻阵亡)。换成扩展里的阵营投降表决
++				// (场上只剩两个阵营即可发起,见 extension/sgs-friends ⑩),两个按钮同名会混,这里不再显示旧的
+ 			},
+ 			/**
+ 			 * 根据一次行动的目标和牌/技能效果更新玩家的 AI 暴露度，并在允许时刷新自动身份标记。
+@@ -3400,6 +4422,39 @@ export default {
  			 * @this { Player }
  			 * @returns { void }
  			 */
@@ -4462,7 +4493,7 @@ index 67fb1b58b..2ea16b570 100644
  			showIdentity() {
  				this.node.identity.classList.remove("guessing");
  				this.identityShown = true;
-@@ -3913,6 +4975,65 @@ export default {
+@@ -3913,6 +4968,65 @@ export default {
  				}
  				return -7;
  			}
@@ -4528,7 +4559,7 @@ index 67fb1b58b..2ea16b570 100644
  			if (_status.mode === "stratagem") {
  				if (!game.zhu) {
  					if (from.identity === "nei" || to.identity === "nei") {
-@@ -4591,6 +5712,88 @@ export default {
+@@ -4591,6 +5705,88 @@ export default {
  		},
  	},
  	skill: {
