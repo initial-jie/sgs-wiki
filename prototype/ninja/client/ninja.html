@@ -210,7 +210,7 @@ const RC=RoomClient.create({
   wsPath: code=>"/api/ninja/"+code+"/ws",
   errorText:{NOT_SETUP:"对局已开始,不能改设置/座位",BAD_CONFIG:"配置不合法",PLAYER_COUNT:"人数要在 4~11 之间",NOT_DRAFT:"现在不是轮抽阶段",NOT_IN_HAND:"这张牌不在手里",
     NOT_DECLARE:"现在不是声明阶段",DEAD:"已死亡的座位不能出牌",BAD_CARDS:"只能声明本阶段、未作废的牌",NOT_RESOLVE:"现在没有轮到你结算",NOT_YOUR_CARD:"不是你的牌",BAD_TARGET:"目标不合法",
-    BAD_PICK:"要从翻出的牌里挑",BAD_LOOK:"先选看标记还是看流派牌",BAD_SWAP:"交换要各选一枚",NOT_REACT:"现在没有反应窗",NOT_ROUND_END:"本轮还没结束",BAD_CARD:"未知的牌",NOT_TALK:"现在不是讨论时间",NOT_STARTED:"开局后才能喊话",EMPTY:"说点什么再发"},
+    BAD_PICK:"要从翻出的牌里挑",BAD_LOOK:"先选看标记还是看流派牌",BAD_SWAP:"交换要各选一枚",NOT_REACT:"现在没有反应窗",NOT_ROUND_END:"本轮还没结束",BAD_CARD:"未知的牌",NOT_TALK:"现在不是讨论时间",NOT_STARTED:"开局后才能喊话",EMPTY:"说点什么再发",CHAT_OFF:"本房间没开互动环节(房主可在准备阶段的房规里打开)"},
   beforeConnect(){ state=null; closeModal(); resetSel(); lastFeedId=null; },
   onState(m){ const prev=state; state=m; clockOffset=(m.serverNow||Date.now())-Date.now(); afterState(prev); autoSeat(); render(); },
   onMessage(){},
@@ -412,8 +412,8 @@ function viewSetup(){
     h+=`<label style="display:flex;gap:8px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:6px;cursor:pointer${on?";border-color:var(--gold);background:rgba(217,164,65,.08)":""}"><input type="radio" name="names" data-a="names" data-k="${st.key}" ${on?"checked":""} style="width:auto;margin-top:4px"><span><b>${esc(st.name)}</b><small style="display:block;font-size:12px;color:var(--fg-soft)">${esc(st.note)} · ${esc(st.houses.crane)} / ${esc(st.houses.lotus)} / ${esc(st.houses.ronin)};${["spy","mystic","shapeshifter","gravedigger","troublemaker","merchant","thief","judge","blind","shinobi","mirror","martyr","mastermind"].map(k=>esc(st.cards[k])).join(" ")}</small></span></label>`; }
   h+=`</div><div class="card"><h2>房规</h2>
     <div class="row"><label>获胜分数<select id="cf-points" style="width:auto;margin-top:4px">${[6,7,8,9,10,11,12,13,14,15].map(n=>`<option value="${n}" ${cfg.points===n?"selected":""}>${n} 分${n===10?"(官方)":""}</option>`).join("")}</select></label>
-      <label>每阶段讨论<select id="cf-talk" style="width:auto;margin-top:4px">${(DATA.talkChoices||[0,30]).map(n=>`<option value="${n}" ${(cfg.talkSecs??DATA.defaultTalk)===n?"selected":""}>${n?n+" 秒":"关(直接声明)"}</option>`).join("")}</select></label></div>
-    <div class="hint">讨论时间:每个夜晚阶段开始前留出时间喊话、谈条件、威胁;全员点「说完了」会提前结束。</div>
+      ${cfg.interact?`<label>每阶段讨论<select id="cf-talk" style="width:auto;margin-top:4px">${(DATA.talkChoices||[0,30]).map(n=>`<option value="${n}" ${(cfg.talkSecs??DATA.defaultTalk)===n?"selected":""}>${n?n+" 秒":"不留(只开喊话)"}</option>`).join("")}</select></label>`:""}</div>
+    <label style="display:flex;gap:8px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:8px;cursor:pointer${cfg.interact?";border-color:var(--gold);background:rgba(217,164,65,.08)":""}"><input type="checkbox" id="cf-interact" ${cfg.interact?"checked":""} style="width:auto;margin-top:4px"><span><b>互动环节</b> <span class="tag">默认关</span><small style="display:block;font-size:12px;color:var(--fg-soft)">打开后:每个夜晚阶段开始前留一段讨论时间(全员点「说完了」提前结束),并且可以对全场喊话、给某个座位发悄悄话。关着就是直接声明出牌,嘴炮线下自己来。</small></span></label>
     <div class="hint" style="margin-top:8px">荣誉标记各面值枚数(35 枚;默认 2 分 ×14、3 分 ×14、4 分 ×7,按简中说明书;与实卡不符可改):</div>
     <div class="cfg">${[2,3,4].map(v=>`<label>${v} 分<input type="number" min="0" max="99" id="cf-t${v}" value="${cfg.tokens[v]}"></label>`).join("")}</div>
     <div class="hint">共 ${[2,3,4].reduce((a,v)=>a+(cfg.tokens[v]||0),0)} 枚。本机改动即时同步给全房。</div>
@@ -434,7 +434,7 @@ function viewGame(){
   }
   if(state.phase==="night"&&state.sub==="resolve") h+=viewQueue();
   h+=viewFeed();
-  if(mySeats().length&&state.sub!=="talk") h+=viewChat(false);
+  if(state.config.interact&&mySeats().length&&state.sub!=="talk") h+=viewChat(false);
   if(state.phase==="roundEnd"||state.phase==="over") h+=viewRoundEnd();
   if(mySeats().length&&state.phase!=="over") h+=viewMine();
   h+=viewPlayers();
@@ -704,6 +704,7 @@ document.addEventListener("change",e=>{
   const t=e.target;
   if(t.id==="cf-points") act("setConfig",{config:{points:+t.value}});
   if(t.id==="cf-talk") act("setConfig",{config:{talkSecs:+t.value}});
+  if(t.id==="cf-interact") act("setConfig",{config:{interact:t.checked}});
   if(/^cf-t[234]$/.test(t.id)){ const v=+t.id.slice(4); act("setConfig",{config:{tokens:{[v]:Math.max(0,parseInt(t.value||"0",10))}}}); }
 });
 document.addEventListener("keydown",e=>{ if(e.key==="Enter"&&e.target.id==="say-text"&&!e.isComposing){ e.preventDefault(); const v=e.target.value.trim(); if(v){ sendSay(v); e.target.value=""; } } });

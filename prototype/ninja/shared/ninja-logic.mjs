@@ -10,10 +10,11 @@
 //   - 悄悄话 msgs(发给某一座位的私聊)只有收发双方可见;公开动态 feed 只记「几号对几号说了悄悄话」。
 //   - 公开动态 feed:谁的什么牌对谁做了什么(查看/击杀/反杀/公开/拿标记…)+ 喊话,带 actor/targets,客户端做横幅播报与座位标记。
 //   - 打出的牌 played、死亡 dead、结算队列 queue、当前待决 pending(谁在决定、什么牌、击杀目标)公开;待决的私密部分(掘墓人翻到的两张、通灵商人/变形者看到的)只下发给当事人 pendingMine。
-// 讨论时间(房规 talkSecs,0=关):每个夜晚阶段先进 sub=talk,全员点「说完了」或到点才进声明;没有服务端定时器,客户端按 serverNow 倒计时到点发 tick(幂等)。
+// 互动环节(房规 interact,默认关):总开关,关着时既没有讨论时间也不能喊话 / 悄悄话(say 返回 CHAT_OFF),流程和最初一样直接声明。
+// 讨论时间(开了互动才生效;房规 talkSecs,0=不留讨论只开喊话):每个夜晚阶段先进 sub=talk,全员点「说完了」或到点才进声明;没有服务端定时器,客户端按 serverNow 倒计时到点发 tick(幂等)。
 //
 // 动作 core.action(deviceId, {op,...}):
-//   setConfig{config:{points,tokens:{2,3,4},names,talkSecs}} / startGame / draftPick{seatNo,cardId} / ready{seatNo,ready} / declare{seatNo,cards:[id]} / resolve{seatNo,...按牌} / react{seatNo,cardId|null}
+//   setConfig{config:{points,tokens:{2,3,4},names,interact,talkSecs}} / startGame / draftPick{seatNo,cardId} / ready{seatNo,ready} / declare{seatNo,cards:[id]} / resolve{seatNo,...按牌} / react{seatNo,cardId|null}
 //   / say{seatNo,text,to?}(喊话 / 悄悄话)/ nextRound / newGame / tick
 // 阶段 phase:setup → draft(sub pick1 → pick2)→ night(sub talk → declare → resolve,step 0..4 = 密探/隐士/骗徒/盲眼刺客/上忍)→ roundEnd → … → over
 
@@ -25,10 +26,10 @@ function shuffle(arr, rng) {
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
 }
-export const DEFAULT_TALK = 30; // 每阶段讨论秒数(0=关)
+export const DEFAULT_TALK = 30; // 每阶段讨论秒数(开了互动环节才生效;0=不留讨论时间)
 export const TALK_CHOICES = [0, 15, 30, 45, 60, 90, 120];
 export const SAY_MAX = 60;      // 喊话 / 悄悄话字数上限
-export function defaultConfig() { return { points: DEFAULT_POINTS, tokens: { ...DEFAULT_TOKENS }, names: DEFAULT_NAMES, talkSecs: DEFAULT_TALK }; } // names:牌名版本(见 ninja-data NAME_SETS),只影响显示/日志
+export function defaultConfig() { return { points: DEFAULT_POINTS, tokens: { ...DEFAULT_TOKENS }, names: DEFAULT_NAMES, interact: false, talkSecs: DEFAULT_TALK }; } // names:牌名版本(见 ninja-data NAME_SETS),只影响显示/日志
 const KILL_CARDS = ["blind", "shinobi"]; // 会触发镜僧/殉道者的击杀牌(判官不触发)
 
 export class NinjaCore extends RoomBase {
@@ -144,6 +145,7 @@ export class NinjaCore extends RoomBase {
     const cfg = clone(this.config);
     if (c.points !== undefined) { if (!(Number.isInteger(c.points) && c.points >= 1 && c.points <= 50)) return { error: "BAD_CONFIG" }; cfg.points = c.points; }
     if (c.names !== undefined) { if (!NAME_SETS[c.names]) return { error: "BAD_CONFIG" }; cfg.names = c.names; }
+    if (c.interact !== undefined) { if (typeof c.interact !== "boolean") return { error: "BAD_CONFIG" }; cfg.interact = c.interact; }
     if (c.talkSecs !== undefined) { if (!(Number.isInteger(c.talkSecs) && c.talkSecs >= 0 && c.talkSecs <= 300)) return { error: "BAD_CONFIG" }; cfg.talkSecs = c.talkSecs; }
     if (c.tokens !== undefined) {
       if (!c.tokens || typeof c.tokens !== "object") return { error: "BAD_CONFIG" };
@@ -219,7 +221,7 @@ export class NinjaCore extends RoomBase {
   // ───────── 夜晚:声明 ─────────
   _beginStep(i) {
     this.step = i; this.queue = []; this.cur = 0; this.pending = null;
-    if (this.config.talkSecs > 0) {
+    if (this.config.interact && this.config.talkSecs > 0) {
       this.sub = "talk"; this.talkStartedAt = this.now();
       for (const n of this.seatNos()) this.seats[n].ready = this.seats[n].dead; // 死人可以说话但不拦进度
       this._pub(`夜晚 · ${this.pn(i)}阶段:讨论时间 ${this.config.talkSecs} 秒(全员点「说完了」可提前进入声明)`, { kind: "phase", icon: "🗣" });
@@ -250,6 +252,7 @@ export class NinjaCore extends RoomBase {
   }
   // 喊话(公开,进动态)/ 悄悄话(to=座位,只有双方看得到内容;动态里只记谁对谁说了)
   _say(id, msg) {
+    if (!this.config.interact) return { error: "CHAT_OFF" };
     if (this.phase === "setup") return { error: "NOT_STARTED" };
     const n = Number(msg.seatNo);
     if (!this.isHolder(id, n)) return { error: "NOT_HOLDER" };

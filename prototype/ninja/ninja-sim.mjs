@@ -302,7 +302,17 @@ console.log("\n=== 公开动态 / 当场情报 ===");
 console.log("\n=== 讨论时间 / 喊话 / 悄悄话 ===");
 {
   let T = 1000;
-  const t = mk(4, 5, { talkSecs: 30 }), { room, act, V } = t;
+  {
+    const d = new NinjaCore("x", 4), o = mk(4, 5, { talkSecs: 30 }); // 互动环节关着:讨论秒数不生效
+    toNight(o);
+    check("互动环节默认关:不进讨论直接声明,喊话 / 悄悄话都拒绝", d.config.interact === false && o.room.sub === "declare" && o.V(1).talkStartedAt == null && o.act(1, { op: "say", seatNo: 1, text: "hi" }).error === "CHAT_OFF" && o.act(1, { op: "say", seatNo: 1, text: "hi", to: 2 }).error === "CHAT_OFF" && o.room.seats[1].say == null && o.room.seats[2].msgs.length === 0 && !o.room.feed.some((f) => f.kind === "say" || f.kind === "whisper"));
+    check("互动开关:只收布尔;开局后不能改", mk(4).act(1, { op: "setConfig", config: { interact: 1 } }).error === "BAD_CONFIG" && o.act(1, { op: "setConfig", config: { interact: true } }).error === "NOT_SETUP");
+    const c = mk(4, 5, { interact: true, talkSecs: 0 }); toNight(c);
+    check("开互动但讨论 0 秒:直接声明,喊话可用", c.room.sub === "declare" && c.act(1, { op: "say", seatNo: 1, text: "hi" }).ok && c.V(2).seats[1].say.text === "hi");
+    const old = NinjaCore.hydrate((() => { const s = JSON.parse(JSON.stringify(o.room.serialize())); delete s.config.interact; return s; })(), lcg(2));
+    check("旧存档没有 interact 字段 → 按关处理", old.config.interact === false);
+  }
+  const t = mk(4, 5, { interact: true, talkSecs: 30 }), { room, act, V } = t;
   room.now = () => T;
   check("讨论秒数:默认 30;非法拒绝", new NinjaCore("x", 4).config.talkSecs === 30 && act(1, { op: "setConfig", config: { talkSecs: -1 } }).error === "BAD_CONFIG" && room.config.talkSecs === 30);
   check("准备阶段不能喊话", act(1, { op: "say", seatNo: 1, text: "hi" }).error === "NOT_STARTED");
@@ -319,7 +329,7 @@ console.log("\n=== 讨论时间 / 喊话 / 悄悄话 ===");
   check("悄悄话:只有收发双方看得到内容;动态只说谁对谁", act(1, { op: "say", seatNo: 1, text: "我们一伙的", to: 3 }).ok && V(1).seats[1].msgs.at(-1).text === "我们一伙的" && V(3).seats[3].msgs.at(-1).from === 1 && V(2).seats[1].msgs === undefined && V(2).seats[3].msgs === undefined && !JSON.stringify(V(2)).includes("我们一伙的") && V(2).feed.at(-1).kind === "whisper" && V(2).feed.at(-1).targets.join() === "3");
   check("悄悄话不能发给自己 / 不存在的座位", act(1, { op: "say", seatNo: 1, text: "x", to: 1 }).error === "BAD_TARGET" && act(1, { op: "say", seatNo: 1, text: "x", to: 9 }).error === "BAD_TARGET");
   const back = NinjaCore.hydrate(JSON.parse(JSON.stringify(room.serialize())), lcg(2));
-  check("持久化:动态、情报 id、悄悄话、讨论设置都回灌", back.feed.length === room.feed.length && back.seq === room.seq && back.seats[3].msgs.length === 1 && back.config.talkSecs === 30);
+  check("持久化:动态、情报 id、悄悄话、讨论设置都回灌", back.feed.length === room.feed.length && back.seq === room.seq && back.seats[3].msgs.length === 1 && back.config.talkSecs === 30 && back.config.interact === true);
 }
 
 console.log("\n=== 持久化 ===");
