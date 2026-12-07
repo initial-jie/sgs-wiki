@@ -160,7 +160,7 @@ export class NinjaCore extends RoomBase {
     this.aside = deck; this.discard = [];
     this.queue = []; this.cur = 0; this.pending = null; this.step = 0;
     this.phase = "draft"; this.sub = "pick1";
-    this._log(`第 ${this.round} 轮:流派牌已暗发,每人 3 张忍者牌,轮抽开始(留 1 张,其余传给左手 = 下一号)`);
+    this._log(`第 ${this.round} 轮:流派牌已暗发,每人 3 张忍者牌,轮抽开始(留 1 张,其余传给下家 = 下一号)`);
   }
 
   // ───────── 轮抽 ─────────
@@ -182,7 +182,7 @@ export class NinjaCore extends RoomBase {
       seats.forEach((n, i) => { const left = seats[(i + 1) % seats.length]; this.seats[left].hand = passing[n]; });
       for (const n of seats) this.seats[n].picked = null;
       this.sub = "pick2";
-      this._log("轮抽:每人留下 1 张,其余 2 张传给了左手玩家;从收到的 2 张里再留 1 张");
+      this._log("轮抽:每人留下 1 张,其余 2 张传给了下家(下一号);从收到的 2 张里再留 1 张");
     } else {
       for (const n of seats) { const s = this.seats[n]; const c = this._findCard(s, s.picked); s.kept.push(c); for (const x of s.hand) if (x.id !== c.id) this.discard.push(x); s.hand = s.kept; s.kept = []; s.picked = null; }
       this.discard = shuffle(this.discard, this.rng);

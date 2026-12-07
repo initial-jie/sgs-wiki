@@ -303,7 +303,7 @@ function viewSetup(){
     h+=`<div class="seat${mine?" mine":""}"><span class="st">${s.seatNo}</span><span class="grow"><span class="who">${held?esc(nameOf(s))+(mine?" (我)":""):"空位"}</span></span>
       ${mine?`<button class="xs ghost" data-a="release" data-s="${s.seatNo}">离座</button>`:held?`<button class="xs ghost" data-a="takeover" data-s="${s.seatNo}">替换</button>`:`<button class="xs primary" data-a="claim" data-s="${s.seatNo}">落座</button>`}</div>`;
   }
-  h+=`</div><div class="row" style="margin-top:6px"><button class="sm ghost" data-a="addSeat">＋ 加座位</button><button class="sm ghost" data-a="removeSeat">－ 减座位</button><span class="hint">座位号即出牌顺序(顺时针)。一台手机可代持多个座位。</span></div></div>`;
+  h+=`</div><div class="row" style="margin-top:6px"><button class="sm ghost" data-a="addSeat">＋ 加座位</button><button class="sm ghost" data-a="removeSeat">－ 减座位</button><span class="hint">座位号即出牌顺序(按逆时针落座,同三国杀)。一台手机可代持多个座位。</span></div></div>`;
   h+=`<div class="card"><h2>模式</h2>`;
   const MODE_DESC={ffa:"每人为自己打,按人数表集满标记者胜。",team:"6 / 8 / 9 人,开局随机分队(6 人 3 队、8 人 4 队、9 人 3 队),只有本队看得到队友,可以对队友出牌;队内任一人集满 3 枚全队胜。牌组固定 2019 版点数扩到 29 张。"};
   for(const [k,nm] of Object.entries(DATA.modes)){

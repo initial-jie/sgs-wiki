@@ -93,6 +93,7 @@ export class OnuwCore extends RoomBase {
 
   players() { return this.seatNos(); }
   deckSize() { return this.players().length + 3; }
+  // 邻座:圆桌按逆时针排座(同三国杀),面向圆心时右手边 = 下一号(+1)、左手边 = 上一号(−1)
   _neighbor(n, dir) { const s = this.seatNos(), i = s.indexOf(n); return s[(i + (dir === "right" ? 1 : s.length - 1)) % s.length]; }
 
   // ───────── 角色判定 ─────────

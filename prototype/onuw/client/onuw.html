@@ -452,7 +452,7 @@ function viewSetup(){
     <div class="row" style="margin-top:6px"><span class="inl"><label>自由讨论</label><input class="num" type="number" id="cf-freeMin" value="${c.freeSec?Math.round(c.freeSec/60*10)/10:0}" min="0" max="60" step="0.5"><label>分钟(0=人数分钟)</label></span></div>
     <div class="row" style="margin-top:6px"><label class="inl"><input type="checkbox" id="cf-anchor" ${c.anchor?"checked":""} style="width:auto">最后一轮顺序发言:首位发言者最后再归票沉底发言</label></div>
     <div class="row" style="margin-top:6px"><span class="inl"><label>投票时限</label><input class="num" type="number" id="cf-voteSec" value="${c.voteSec}" min="10" max="600"><label>秒(超时=弃票)</label></span></div>
-    <div class="hint">每轮顺序发言随机选一人开始,依次顺时针;本机改动即时同步给全房。</div></div>`;
+    <div class="hint">每轮顺序发言随机选一人开始,按座位号依次往下(圆桌逆时针);本机改动即时同步给全房。</div></div>`;
   h+=`<div class="card"><button class="primary" style="width:100%;padding:12px;font-size:16px" data-a="start" ${total===need&&seats.length>=3?"":"disabled"}>🌙 开始游戏(天黑请闭眼)</button>
     <div class="hint">点开始的这台手机会自动开启语音播报(线下:其余手机保持静音;线上:各自开着也行)。</div></div>`;
   return h;
@@ -508,7 +508,7 @@ function actionSpec(){
     copycat:{center:1,label:"选一张中央牌查看并成为那个角色(必须)",confirmLabel:"查看"},
     vampire:{seats:1,label:"吸血鬼们任选一人:点一名非吸血鬼玩家放置吸血鬼印记(必须)",confirmLabel:"放置印记"},
     count:{seats:1,label:"点一名非吸血鬼玩家放置恐惧印记(必须)",confirmLabel:"放置印记"},
-    diseased:{seats:1,neighbors:true,label:"点你左边或右边的邻座放置疾病印记(必须)",confirmLabel:"放置印记"},
+    diseased:{seats:1,neighbors:true,label:"点你左边或右边的邻座(上一号 / 下一号)放置疾病印记(必须)",confirmLabel:"放置印记"},
     cupid:{seats:2,allowSelf:true,label:"依次点两名玩家(可含自己)放置爱之印记",skip:"不放",confirmLabel:"放置印记"},
     instigator:{seats:1,allowSelf:true,label:"点一名玩家(可含自己)放置叛徒印记",skip:"不放",confirmLabel:"放置印记"},
     priest:{seats:1,label:"你已有清明印记;可再点一名其他玩家也放一枚",skip:"不放",confirmLabel:"放置印记"},
@@ -570,9 +570,11 @@ function viewTable(){
   h+=`</div>`;
   return h;
 }
-function layoutTable(){ // 座位围成一圈:1 号在正上方,顺时针
+// 邻座座位号:圆桌按逆时针排座,所以右手边 = 下一号(+1),左手边 = 上一号(−1),与服务端 _neighbor 一致
+function nbSeat(n,d){ const a=seatsArr().map(s=>s.seatNo), i=a.indexOf(n); return a[(i+d+a.length)%a.length]; }
+function layoutTable(){ // 座位围成一圈:1 号在正上方,逆时针(2 号在它左边,同三国杀的座次;2026-12-07 用户线下习惯)
   const t=$("#table"); if(!t) return;
-  for(const el of t.querySelectorAll(".pc")){ const i=+el.dataset.i, N=+el.dataset.n; const a=-Math.PI/2+2*Math.PI*i/N; const R0=N>=11?43:41; el.style.left=(50+R0*Math.cos(a))+"%"; el.style.top=(50+R0*Math.sin(a))+"%"; }
+  for(const el of t.querySelectorAll(".pc")){ const i=+el.dataset.i, N=+el.dataset.n; const a=-Math.PI/2-2*Math.PI*i/N; const R0=N>=11?43:41; el.style.left=(50+R0*Math.cos(a))+"%"; el.style.top=(50+R0*Math.sin(a))+"%"; }
 }
 function viewNightPanel(){
   const ms=mySeats(); if(!ms.length) return `<div class="card"><div class="hint">你没有座位,只能围观。</div></div>`;
@@ -585,7 +587,7 @@ function viewNightPanel(){
     h+=`<div class="act"><div class="ti">${ric(me.eff)} ${esc(rn(me.eff))} <span style="font-size:12px;color:var(--fg-soft)">${esc(R[me.eff]?R[me.eff].en:"")}</span>${me.eff!==s.initRole?" <span class='chip'>化身幽灵复制</span>":""}</div><div class="tp">${esc(sp?sp.label:"")}</div>`;
     if(sp){
       if(sp.all) h+=`<div class="row" style="margin-top:8px"><button class="primary" data-a="confirm">${esc(sp.confirmLabel)}</button>${sp.skip?`<button class="ghost" data-a="skip">${esc(sp.skip)}</button>`:""}</div>`;
-      else if(sp.dir) h+=`<div class="row" style="margin-top:8px"><button class="primary" data-a="${sp.tap?"tap":"shift"}" data-d="left">← ${sp.tap?"拍左边":"向左"}</button><button class="primary" data-a="${sp.tap?"tap":"shift"}" data-d="right">${sp.tap?"拍右边":"向右"} →</button>${sp.skip?`<button class="ghost" data-a="skip">${sp.skip}</button>`:""}</div>`;
+      else if(sp.dir) h+=`<div class="row" style="margin-top:8px"><button class="primary" data-a="${sp.tap?"tap":"shift"}" data-d="left">${sp.tap?`拍左边(${nbSeat(n,-1)}号)`:"向左(往小号传)"}</button><button class="primary" data-a="${sp.tap?"tap":"shift"}" data-d="right">${sp.tap?`拍右边(${nbSeat(n,1)}号)`:"向右(往大号传)"}</button>${sp.skip?`<button class="ghost" data-a="skip">${sp.skip}</button>`:""}</div>`;
       else if(sp.marksman){
         h+=`<div class="row" style="margin-top:6px"><button class="sm ${mmMode==="card"?"on":""}" data-a="mmMode" data-m="card">看牌${sel.mmCard!=null?":"+sel.mmCard+"号":""}</button><button class="sm ${mmMode==="mark"?"on":""}" data-a="mmMode" data-m="mark">看印记${sel.mmMark!=null?":"+sel.mmMark+"号":""}</button></div>
           <div class="row" style="margin-top:8px"><button class="primary" data-a="confirm" ${sel.mmCard!=null||sel.mmMark!=null?"":"disabled"}>查看</button><button class="ghost" data-a="clearSel">重选</button>${sp.skip?`<button class="ghost" data-a="skip">${esc(sp.skip)}</button>`:""}</div>`;

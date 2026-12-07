@@ -243,7 +243,7 @@ function openCodex(focus){
     <div class="rule">${esc(famName("crane"))} 1~5 与 ${esc(famName("lotus"))} 1~5 各一张,1 最高;${esc(famName("ronin"))}只在奇数人数时加入,不属于任何派。</div>
   <h3>📜 规则速记</h3>
     <div class="rule">· 两派 <b style="color:#ff8d94">${esc(famName("crane"))}</b> / <b style="color:#8db6ef">${esc(famName("lotus"))}</b> 各带等级 1~5(1 最高),奇数人数加中立 <b style="color:#c9a6e6">${esc(famName("ronin"))}</b>。<b>每轮重新暗发</b>流派牌。</div>
-    <div class="rule">· 轮抽:每人 3 张忍者牌,留 1 张、其余 2 张传给左手(下一号),再留 1 张,最后 1 张弃到中央。手里 2 张。</div>
+    <div class="rule">· 轮抽:每人 3 张忍者牌,留 1 张、其余 2 张传给下家(下一号;按逆时针落座),再留 1 张,最后 1 张弃到中央。手里 2 张。</div>
     <div class="rule">· 夜晚五阶段 ${DATA.phases.map(p=>esc(phaseName(p.key))).join(" → ")}。每阶段先各自声明出哪几张(或跳过),收齐后统一翻开,按编号 1→6 依次结算。<b>没打的同阶段牌作废</b>(可以用来诈唬)。</div>
     <div class="rule">· 被杀不翻流派牌,仍可说话。被${esc(cbase("shinobi"))}/${esc(cbase("blind"))}选中时,手里有${esc(mirrorN())}(反杀)或${esc(martyrN())}(死但得 1 枚)可以翻开;${esc(cbase("judge"))}的处决无法反应。</div>
     <div class="rule">· 揭示:存活者翻流派牌,<b>存活者中等级最高(数字最小)的一派赢</b>,同级比次高者。赢的一派<b>全员(含已死)</b>各摸 1 枚荣誉标记(面值 2/3/4 暗放);${esc(famName("ronin"))}只要活着就摸 1 枚;完全平手则存活者各 1 枚。${esc(mmN())}存活则其流派直接赢(${esc(famName("ronin"))}${esc(mmN())} = 没有派赢)。</div>

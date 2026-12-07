@@ -138,7 +138,7 @@ export const ROLES = [
     tip: "依次点击两名其他玩家的牌,然后确认交换。",
     narr: { open: "捣蛋鬼,请睁眼。你可以交换另外两名玩家的牌。", close: "捣蛋鬼,请闭眼。" } },
   { key: "villageidiot", name: "村庄白痴", en: "Village Idiot", team: "village", max: 1, order: 7.2, pack: "daybreak", icon: "🤪", img: "village_idiot.png",
-    desc: "可以把除自己以外所有玩家的牌整体向左或向右移动一位(被护盾保护的牌不动,中央牌不动)。",
+    desc: "可以把除自己以外所有玩家的牌整体向左或向右移动一位(向右 = 每张牌传给下一号,向左 = 传给上一号;被护盾保护的牌不动,中央牌不动)。",
     tip: "选择向左 / 向右,其他所有玩家的牌整体移动一位(也可以不动)。",
     narr: { open: "村庄白痴,请睁眼。你可以把其他所有玩家的牌向左或向右移动一位。", close: "村庄白痴,请闭眼。" } },
   { key: "auraseer", name: "气场预言家", en: "Aura Seer", team: "village", max: 1, order: 7.3, pack: "bonus", icon: "🌀", img: "aura_seer.png",

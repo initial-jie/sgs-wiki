@@ -69,7 +69,7 @@ console.log("\n=== 轮抽 ===");
   check("不能替别人选;不在手里的牌拒绝", act(2, { op: "draftPick", seatNo: 1, cardId: h1[0] }).error === "NOT_HOLDER" && act(1, { op: "draftPick", seatNo: 1, cardId: "nope" }).error === "NOT_IN_HAND");
   check("选了可改;全员未选完不结算", act(1, { op: "draftPick", seatNo: 1, cardId: h1[0] }).ok && act(1, { op: "draftPick", seatNo: 1, cardId: h1[1] }).ok && room.seats[1].picked === h1[1] && V(2).seats[1].picked === true && room.sub === "pick1");
   for (const n of [2, 3, 4, 5]) act(n, { op: "draftPick", seatNo: n, cardId: room.seats[n].hand[0].id });
-  check("第一轮选完:留 1 张,其余 2 张传给左手(1→2,5→1)", room.sub === "pick2" && room.seats[1].kept[0].id === h1[1] && room.seats[2].hand.map((c) => c.id).sort().join() === [h1[0], h1[2]].sort().join() && room.seats[2].kept[0].id === h2[0] && room.seats[1].hand.length === 2);
+  check("第一轮选完:留 1 张,其余 2 张传给下家(1→2,5→1)", room.sub === "pick2" && room.seats[1].kept[0].id === h1[1] && room.seats[2].hand.map((c) => c.id).sort().join() === [h1[0], h1[2]].sort().join() && room.seats[2].kept[0].id === h2[0] && room.seats[1].hand.length === 2);
   for (const n of room.seatNos()) act(n, { op: "draftPick", seatNo: n, cardId: room.seats[n].hand[0].id });
   check("第二轮选完:每人 2 张,弃牌堆 5 张,进夜晚密探阶段", room.phase === "night" && room.sub === "declare" && room.phaseKey() === "spy" && room.seatNos().every((n) => room.seats[n].hand.length === 2 && room.seats[n].kept.length === 0) && room.discard.length === 5);
   check("流派牌只有本人可见;5 人有浪人", V(2).seats[1].house === undefined && V(1).seats[1].house === room.seats[1].house && room.seatNos().some((n) => room.seats[n].house === "ronin"));
