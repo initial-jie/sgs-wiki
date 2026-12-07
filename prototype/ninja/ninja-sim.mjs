@@ -16,7 +16,7 @@ const DECK = buildDeck(), card = (id) => { const c = DECK.find((x) => x.id === i
 function mk(n, seed = 1, config) {
   const room = new NinjaCore("1234", n, lcg(seed));
   const dev = {}; for (let i = 1; i <= n; i++) { dev[i] = `p${i}`; room.claimSeat(dev[i], i); }
-  room.action(dev[1], { op: "setConfig", config: { names: "official" } }); // 断言按官方直译名写;牌名版本单独测
+  room.action(dev[1], { op: "setConfig", config: { names: "official", talkSecs: 0 } }); // 断言按官方直译名写;牌名版本 / 讨论时间单独测
   if (config) room.action(dev[1], { op: "setConfig", config });
   return { room, dev, V: (i) => room.viewFor(dev[i]), act: (i, o) => room.action(dev[i], o) };
 }
@@ -266,6 +266,60 @@ check("名字函数:iga 伊贺 2 / 百变者 / 刺客 3 / 大将军;cn 仙鹤 2 
   room.seats[2].dead = true; room.seats[4].dead = true;
   skipToReveal(t);
   check("揭示日志用用户版派名:伊贺派获胜", room.log[0].includes("伊贺派获胜") && room.log[0].includes("甲贺派 ["));
+}
+
+console.log("\n=== 公开动态 / 当场情报 ===");
+{
+  const t = mk(5, 21), { room, act, V } = t;
+  toNight(t);
+  layout(room, { 1: "crane:1", 2: "lotus:1", 3: "crane:2", 4: "lotus:2", 5: "ronin" }, { 1: ["spy-1"], 2: ["mystic-2", "mirror"], 3: ["shinobi-3"], 4: ["thief"], 5: [] }, 0);
+  declareAll(t, { 1: ["spy-1"] });
+  const f0 = V(3).feed.at(-1);
+  check("翻牌进公开动态(kind flip,带出牌人)", f0.kind === "flip" && f0.targets.join() === "1");
+  act(1, { op: "resolve", seatNo: 1, target: 4 });
+  const fl = V(3).feed.find((f) => f.kind === "look");
+  check("密探:公开动态记 1号 → 4号(actor/targets),别人看得到", fl && fl.actor === 1 && fl.targets.join() === "4" && fl.text.includes("1号") && fl.text.includes("4号"));
+  const nt = V(1).seats[1].notes.at(-1);
+  check("密探情报:带 id、pop、目标座位与流派(本人当场弹窗用);别人看不到", nt.pop === true && nt.id > 0 && nt.seat === 4 && nt.house === "lotus:2" && V(2).seats[1].notes === undefined);
+  declareAll(t, { 2: ["mystic-2"] });
+  act(2, { op: "resolve", seatNo: 2, target: 3 });
+  const nm = V(2).seats[2].notes.at(-1);
+  check("隐士情报带看到的那张手牌", nm.pop && nm.seat === 3 && nm.house === "crane:2" && nm.card && nm.card.key === "shinobi" && nm.id > nt.id);
+  declareAll(t, { 4: ["thief"] });
+  room.seats[1].tokens = [{ id: "x1", v: 4 }];
+  act(4, { op: "resolve", seatNo: 4, target: 1 });
+  check("盗贼:双方都收到 pop 情报(拿走/被拿走的面值);动态 kind token 4→1", V(4).seats[4].notes.at(-1).pop && V(4).seats[4].notes.at(-1).token === 4 && V(1).seats[1].notes.at(-1).pop && V(1).seats[1].notes.at(-1).text.includes("4号") && V(5).feed.some((f) => f.kind === "token" && f.actor === 4 && f.targets.join() === "1"));
+  declareAll(t); declareAll(t, { 3: ["shinobi-3"] });
+  act(3, { op: "resolve", seatNo: 3, target: 2 });
+  check("上忍查看:决定面板已显示,情报不弹窗(pop=false)", V(3).seats[3].notes.at(-1).pop === false && V(3).seats[3].notes.at(-1).house === "lotus:1");
+  act(3, { op: "resolve", seatNo: 3, kill: true });
+  act(2, { op: "react", seatNo: 2, cardId: "mirror" });
+  const fs = V(5).feed;
+  check("击杀 / 反杀 / 死亡都进动态,带谁对谁", fs.some((f) => f.kind === "kill" && f.actor === 3 && f.targets.join() === "2") && fs.some((f) => f.kind === "react" && f.actor === 2 && f.targets.join() === "3") && fs.some((f) => f.kind === "death" && f.targets.join() === "3"));
+  check("动态只下发本轮;下一轮清空", room.phase === "roundEnd" && act(1, { op: "nextRound" }).ok && V(1).feed.every((f) => f.round === room.round));
+}
+
+console.log("\n=== 讨论时间 / 喊话 / 悄悄话 ===");
+{
+  let T = 1000;
+  const t = mk(4, 5, { talkSecs: 30 }), { room, act, V } = t;
+  room.now = () => T;
+  check("讨论秒数:默认 30;非法拒绝", new NinjaCore("x", 4).config.talkSecs === 30 && act(1, { op: "setConfig", config: { talkSecs: -1 } }).error === "BAD_CONFIG" && room.config.talkSecs === 30);
+  check("准备阶段不能喊话", act(1, { op: "say", seatNo: 1, text: "hi" }).error === "NOT_STARTED");
+  toNight(t);
+  check("轮抽后先进讨论(sub talk),记开始时间,服务端时间下发", room.sub === "talk" && room.phaseKey() === "spy" && V(1).talkStartedAt === 1000 && V(1).serverNow === 1000);
+  check("讨论中不能声明;不到点 tick 不推进(changed:false)", act(1, { op: "declare", seatNo: 1, cards: [] }).error === "NOT_DECLARE" && (T = 20000, room.tick().changed === false) && room.sub === "talk");
+  check("点「说完了」公开;不能替别人点", act(1, { op: "ready", seatNo: 1 }).ok && V(2).seats[1].ready === true && act(1, { op: "ready", seatNo: 2 }).error === "NOT_HOLDER");
+  check("到点 tick → 进声明", (T = 31000, room.tick().changed === true) && room.sub === "declare" && V(1).seats[1].ready === undefined);
+  declareAll(t);
+  while (room.pending) { const p = room.pending; act(p.seat, { op: "resolve", seatNo: p.seat, target: room.seatNos().find((n) => n !== p.seat), kill: false, targets: [1, 2], swap: false, look: "house", reveal: false }); }
+  check("下一阶段重新讨论;全员说完了提前进声明", room.sub === "talk" && room.phaseKey() === "mystic" && [1, 2, 3, 4].every((n) => act(n, { op: "ready", seatNo: n }).ok) && room.sub === "declare");
+  check("喊话:公开显示在座位上,进动态(不进日志)", act(2, { op: "say", seatNo: 2, text: "  我是 伊贺1 别杀我  " }).ok && V(3).seats[2].say.text === "我是 伊贺1 别杀我" && V(3).feed.at(-1).kind === "say" && !room.log.some((l) => l.includes("别杀我")));
+  check("喊话:空的拒绝;超长截断", act(2, { op: "say", seatNo: 2, text: "   " }).error === "EMPTY" && act(2, { op: "say", seatNo: 2, text: "啊".repeat(200) }).ok && room.seats[2].say.text.length === 60);
+  check("悄悄话:只有收发双方看得到内容;动态只说谁对谁", act(1, { op: "say", seatNo: 1, text: "我们一伙的", to: 3 }).ok && V(1).seats[1].msgs.at(-1).text === "我们一伙的" && V(3).seats[3].msgs.at(-1).from === 1 && V(2).seats[1].msgs === undefined && V(2).seats[3].msgs === undefined && !JSON.stringify(V(2)).includes("我们一伙的") && V(2).feed.at(-1).kind === "whisper" && V(2).feed.at(-1).targets.join() === "3");
+  check("悄悄话不能发给自己 / 不存在的座位", act(1, { op: "say", seatNo: 1, text: "x", to: 1 }).error === "BAD_TARGET" && act(1, { op: "say", seatNo: 1, text: "x", to: 9 }).error === "BAD_TARGET");
+  const back = NinjaCore.hydrate(JSON.parse(JSON.stringify(room.serialize())), lcg(2));
+  check("持久化:动态、情报 id、悄悄话、讨论设置都回灌", back.feed.length === room.feed.length && back.seq === room.seq && back.seats[3].msgs.length === 1 && back.config.talkSecs === 30);
 }
 
 console.log("\n=== 持久化 ===");

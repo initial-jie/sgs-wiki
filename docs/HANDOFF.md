@@ -1,6 +1,6 @@
 # SGS-Wiki 线下房间 · 交接文档
 
-> 给新对话接续用。新会话可直接让我 **读 `docs/room-protocol.md` + 本文件 + `prototype/`**,并跑 `node prototype/sgs/room-sim.mjs`(应 **873 passed**)+ `node prototype/sgs/deck-test.mjs`(应 26 passed)+ `node prototype/fengsheng/fs-sim.mjs`(应 72 passed)+ `node prototype/qmxy/qmxy-sim.mjs`(应 100 passed)+ `node prototype/onuw/onuw-sim.mjs`(应 131 passed)+`node prototype/avalon/avalon-sim.mjs`(应 136 passed)+`node prototype/loveletter/ll-sim.mjs`(应 79 passed)+`node prototype/ninja/ninja-sim.mjs`(应 **78 passed**)+`node prototype/common/feedback-test.mjs`(应 18 passed)确认基线,即可继续。
+> 给新对话接续用。新会话可直接让我 **读 `docs/room-protocol.md` + 本文件 + `prototype/`**,并跑 `node prototype/sgs/room-sim.mjs`(应 **873 passed**)+ `node prototype/sgs/deck-test.mjs`(应 26 passed)+ `node prototype/fengsheng/fs-sim.mjs`(应 72 passed)+ `node prototype/qmxy/qmxy-sim.mjs`(应 100 passed)+ `node prototype/onuw/onuw-sim.mjs`(应 131 passed)+`node prototype/avalon/avalon-sim.mjs`(应 136 passed)+`node prototype/loveletter/ll-sim.mjs`(应 79 passed)+`node prototype/ninja/ninja-sim.mjs`(应 **104 passed**)+`node prototype/common/feedback-test.mjs`(应 18 passed)确认基线,即可继续。
 
 ## 💬 玩家反馈收集(2026-12-05,所有房间共用,待 deploy)
 
@@ -15,7 +15,7 @@
 ## 🥷 第七个游戏:忍者之夜(2026-11-21,`prototype/ninja/`,待 deploy)
 
 Night of the Ninja(Brotherwise 2020;用户叫它「忍者牌」)房间,形态同情书/阿瓦隆:**线上牌桌 + 系统主持**,事件驱动无 tick。研究综述 `docs/ninja/README.md`(官方规则书四页渲染图 `rulebook-p1~4.jpg` + 卡面裁图 `cards-*.jpg` + `faq-text.txt`;本机无 pdftotext,PDF 用 Swift PDFKit 脚本渲染页面,JPEG2000 用 ffmpeg 解)。
-路由 `/ninja`、`/api/ninja/<码>/ws`,DO `NinjaRoomDO`(绑定 `NINJA_ROOM`,**wrangler 迁移 v9**)。基线 `node prototype/ninja/ninja-sim.mjs` **78**。本地起 `.claude/launch.json` 的 `ninja-room`(8792)。大厅卡片 `assets/ninja/cover.jpg`(规则书上忍卡裁的,随本次 push)。
+路由 `/ninja`、`/api/ninja/<码>/ws`,DO `NinjaRoomDO`(绑定 `NINJA_ROOM`,**wrangler 迁移 v9**)。基线 `node prototype/ninja/ninja-sim.mjs` **104**。本地起 `.claude/launch.json` 的 `ninja-room`(8792)。大厅卡片 `assets/ninja/cover.jpg`(规则书上忍卡裁的,随本次 push)。
 - **数据** `shared/ninja-data.mjs`:`HOUSES` 仙鹤/莲花/浪人,流派牌实例 `crane:1..5 / lotus:1..5 / ronin`,`housesFor(N)` 4 人 1~2、每多 2 人加一级、奇数加浪人(4~11);`PHASES` 密探→隐士→骗徒→盲眼刺客→上忍;`CARDS` 13 种(key/name/en/phase/num/icon/color/desc 实现口径/text 卡面英文原文);`buildDeck()` 33 张 = 密探/隐士/盲眼刺客/上忍 各 6(编号 1~6)+ 骗徒 6 种各 1(编号即种类)+ 镜僧/殉道者/首脑;荣誉标记 `DEFAULT_TOKENS` 2×14/3×14/4×7(按简中说明书,房规可改)、`DEFAULT_POINTS` 10;**牌名版本** `NAME_SETS`(2026-11-27):iga 用户那套(伊贺 / 甲贺 按记忆;百变者 / 商人 / 盗贼 / 裁判 / 刺客 / 大将军 / 还施者)、cn 同名但仙鹤 / 莲花、manual 简中说明书版(灵魂商贩 / 窃贼 / 盲眼刺客 / 还施僧 / 首脑)、official 直译;`DEFAULT_NAMES="iga"`,`houseNameIn/cardNameIn/phaseNameIn(set,…)`;只影响显示与日志。
 - **逻辑** `shared/ninja-logic.mjs` `NinjaCore`(4~11 座):`phase` setup→draft(sub pick1/pick2)→night(sub declare/resolve,`step` 0..4)→roundEnd→…→over。`config{points,tokens{2,3,4},names}`(names 牌名版本;逻辑里 `hn/cn/pn/famCn` 按它取名写日志与笔记,sim 的 `mk()` 固定 official 断言)。
   `_startRound`:每轮重洗暗发流派牌、每人 3 张忍者牌、其余 `aside`。**轮抽** `draftPick{seatNo,cardId}`(可改,全员选完才 `_draftStep`):pick1 留 1 张进 `kept`、其余 2 张传给座位号 +1;pick2 再留 1 张、最后 1 张进 `discard`(洗乱);结束 `hand = kept`。
@@ -26,6 +26,11 @@ Night of the Ninja(Brotherwise 2020;用户叫它「忍者牌」)房间,形态同
 - **前端** `client/ninja.html`(夜色水墨:墨蓝底 + 和纸卡,卡面 = 阶段色块 + 表情 + 编号;流派牌 仙鹤红/莲花蓝/浪人紫):计分条(枚数 ★,自己另显示分数)、阶段条(轮抽→五阶段→揭示)、状态行;轮抽面板(大卡点选 → 留下,显示已留/传给谁);声明面板(勾选本阶段牌 → 打出 N 张 / 跳过);结算面板按牌生成(目标按钮、变形者双选 + 对调/不对调、掘墓人翻两张 + 立刻打出/留面前、捣乱者公开/不公开、通灵商人 看标记/流派 + 给出/拿回标记 chip、盗贼亮牌并拿走/只亮牌、判官/盲眼刺客/上忍 杀人二次确认);反应窗(翻开镜僧/殉道者 / 不翻);「本阶段翻开的牌」队列(当前/已结算/作废);🪪 我的牌(流派牌、标记面值与合计、手牌含作废/公开标记);牌桌列表(公开流派、💀、▶ 行动中、⏳ 未选/未声明、本轮打出、手牌背面 + 面朝上留用);🔒 私密情报;轮末结算表(流派/存活/本轮得分原因/枚数,终局多总分列)+ 下一轮/再来一局;📖 图鉴(13 张 + 卡面英文 + 规则速记 + 房间口径)、📋 每轮记录;一机多座 tabs + `autoSeat()`(需要行动的座位打 ●)。
 - **验证**:sim 78;浏览器两标签(A机 1~3、B机 4~6,6 人)走完 轮抽两轮传牌 → 密探(真实点击选目标)→ 隐士 → 变形者对调(被对调者自己看不到)→ 掘墓人挖出上忍 6 立刻打出 → 上忍杀 3 号触发殉道者反应 → 捣乱者公开 → 盲眼刺客 → 镜僧反杀 → 上忍 → 揭示莲花胜(死人也得标记)→ 下一轮重发,无控制台错误;大厅卡片与最近房间链接正常。注意 wrangler dev 热重载会让页面重连,浏览器 ref 会失效。
 - **房间口径 / 没做**(详见 README §5):密探/隐士可看死人;变形者可含自己、不能选已公开者;挂了的人已翻开未结算的牌作废;镜僧+殉道者同持二选一;轮末全公开流派牌;2 人变体没做;没有计时。**卡面**(2026-11-28):官方剪纸图拿不到高清,用开源网页版 Byte-Git-hub/NinjaNight(AGPL)站点自带的 AI 水墨浮世绘卡图 16 张 + 2 牌背,入库 `assets/ninja/cards/<key>.webp`(`ART_BASE`,来源 `docs/ninja/art-sources.md`),卡面 `.cd.hasimg` / 流派大卡 `houseCard()` / 牌背,缺图退回色块;用户版牌名骗徒 6 改「判官」。前端 `NS()/cbase()/hname()/phaseName()` 全按房规牌名渲染(含图鉴、结算表、笔记里流派名的正则解析 `lastNoteHouse`),准备页「牌名版本」单选。
+- **首周实测反馈三项(2026-12-07)**:朋友玩后说 ①别人出牌对谁用的不明显 ②流程太快少了口头交易/威胁 ③看到的情报要翻到最下面才看得到。
+  ① **公开动态** `feed`:逻辑里 `_pub(text,{kind,icon,actor,targets})` 取代结算里的 `_log`(同时写日志),kind = flip/look/kill/react/death/reveal/token/swap/void/round/phase/say/whisper;`_roomView` 只下发本轮。前端:新动态顶部横幅逐条播报(`pushFeed`,首包不播,击杀/反杀停 9 秒)、「📢 本轮动态」卡(不含 phase)、牌桌座位上的标记 chip(`seatMarks`:👁 3号看过 / 🗡️ 4号要杀 / 💰 动过标记 …)。
+  ② **讨论时间** `config.talkSecs`(默认 30,0=关,`TALK_CHOICES`):每个夜晚阶段先 `sub:"talk"`,`ready{seatNo,ready}` 全员说完了或到点才 `_openDeclare`;到点靠客户端倒计时发 `{type:"tick"}`(同一夜狼,`NinjaRoomDO.onGameMessage`,没变化不广播;core 构造注入 `now`,`serverNow/talkStartedAt` 下发)。**喊话 / 悄悄话** `say{seatNo,text,to?}`(≤60 字,开局后任何阶段,死人也能说):喊话存 `seat.say` 公开挂在座位气泡上 + 进动态(不进日志);悄悄话进收发双方 `seat.msgs`,动态只记「几号对几号说了悄悄话」(跟线下凑耳朵一样看得见)。前端讨论面板:大倒计时、我说完了 / 我还要说、对全场 / 悄悄对 N号 下拉、快捷短语(我是X派的 / 别杀我 / 我手里有反击牌 / 我们合作吧 …)、本轮悄悄话记录;非讨论阶段也有一张喊话卡;`render()` 保留输入框的字与焦点。
+  ③ **当场情报**:`notes` 每条带递增 `id` + `pop` + 结构化 `seat/house/card/token/src`;pop 的(密探、隐士、盗贼双方、商人换标记的被换方)客户端 `pushIntel` 当场弹窗(流派大卡图 + 看到的手牌图 + 标记面值),已看过的 id 存 localStorage `ninja-seen-<房号>-<座位>`,首次进房不补弹;上忍/捣乱者/变形者/商人查看那一步决定面板本来就显示,pop=false。收到悄悄话弹横幅。`feed/notes/msgs` 共用 `seq`。
+  验证:sim 104;浏览器一机 4 座:讨论时间喊话/悄悄话 → 30 秒到点自动进声明 → 密探当场弹窗(甲贺 1 卡图)→ 隐士弹窗带看到的刺客 2 → 刺客杀 1 号 + 殉道者 → 横幅三条、座位标记、重连不补弹,无控制台错误。
 
 ## 💌 第六个游戏:情书(2026-11-20,`prototype/loveletter/`,待 deploy)
 

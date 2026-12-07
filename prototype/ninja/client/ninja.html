@@ -151,12 +151,44 @@ details summary{cursor:pointer;font-size:13px;color:var(--fg-soft)}
 footer{text-align:center;font-size:11px;color:var(--fg-soft);margin-top:18px;letter-spacing:.1em}
 .tk{display:inline-block;min-width:30px;text-align:center;border-radius:14px;padding:1px 8px;font-size:12px;font-weight:800;background:#2a3350;border:1px solid var(--line);cursor:pointer}
 .tk.on{background:var(--gold);color:#1a1408;border-color:var(--gold)}
+/* 公开动态横幅(谁对谁做了什么) */
+#feedbar{position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:9000;width:min(540px,94vw);display:flex;flex-direction:column;gap:6px;pointer-events:none}
+.fb{pointer-events:auto;background:rgba(244,236,216,.97);color:#1a1408;border-radius:9px;padding:9px 13px;font-size:14px;font-weight:700;box-shadow:0 6px 22px rgba(0,0,0,.55);border-left:6px solid var(--purple);display:flex;gap:9px;align-items:center;animation:fbin .28s ease-out;cursor:pointer}
+.fb .ic{font-size:20px;flex:none}.fb .tx{flex:1;min-width:0}
+.fb.k-kill,.fb.k-death{border-left-color:var(--red);background:#fde3e0}.fb.k-react{border-left-color:var(--gold);background:#fff2cf}
+.fb.k-look,.fb.k-swap{border-left-color:var(--blue)}.fb.k-token,.fb.k-reveal{border-left-color:var(--gold)}
+.fb.k-say{border-left-color:var(--green);font-weight:600}.fb.k-whisper{border-left-color:#888;font-weight:500;font-size:13px}.fb.k-dm{border-left-color:var(--gold);background:#fff2cf}
+.fb.out{opacity:0;transform:translateY(-8px);transition:.35s}
+@keyframes fbin{from{opacity:0;transform:translateY(-12px)}to{opacity:1;transform:none}}
+/* 本轮动态 */
+.feed .fi{display:flex;gap:8px;padding:4px 2px;border-bottom:1px dotted var(--line);font-size:13px;align-items:flex-start}
+.feed .fi .ic{flex:none;width:22px;text-align:center}
+.feed .fi.k-phase{color:var(--fg-soft);font-size:12px}
+.feed .fi.k-kill,.feed .fi.k-death{color:#ff9d94}.feed .fi.k-react{color:var(--gold)}.feed .fi.k-say{color:#a8e0b8}.feed .fi.k-whisper{color:var(--fg-soft);font-size:12px}
+.feed .fi.new{background:rgba(217,164,65,.12);border-radius:5px}
+/* 座位上的标记 / 喊话气泡 */
+.mk{display:inline-block;font-size:11px;border-radius:9px;padding:0 6px;margin:2px 3px 0 0;background:rgba(59,116,196,.22);color:#b9d2f5;border:1px solid rgba(59,116,196,.45)}
+.mk.kill{background:rgba(199,52,63,.2);color:#ff9d94;border-color:rgba(199,52,63,.5)}.mk.tok{background:rgba(217,164,65,.15);color:var(--gold);border-color:rgba(217,164,65,.45)}
+.bub{display:inline-block;margin-top:4px;background:#f4ecd8;color:#1a1408;border-radius:10px 10px 10px 2px;padding:2px 9px;font-size:12px;font-weight:600;max-width:100%;word-break:break-all}
+/* 讨论 / 喊话 */
+.talkcd{font-size:30px;font-weight:900;color:var(--gold);text-align:center;font-family:var(--mono);letter-spacing:.05em}
+.qp{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
+.qp button{font-size:12px;padding:3px 9px;border-radius:14px;font-weight:500}
+.dm{font-size:13px;padding:3px 8px;margin:3px 0;border-radius:6px;background:rgba(0,0,0,.22)}
+.dm.in{border-left:3px solid var(--gold)}.dm.out{border-left:3px solid var(--fg-soft);color:var(--fg-soft)}
+/* 当场情报弹窗 */
+#intel .mask{z-index:120;align-items:center}
+.intel{border-top-color:var(--blue);text-align:center}
+.intel .big{font-size:17px;font-weight:900;color:var(--paper);margin:4px 0 10px}
+.intel .row{justify-content:center;gap:14px}
 </style>
 </head>
 <body>
 <div id="connbar"><span>⚠ 连接已断开,正在重连…操作已暂停</span><button id="rcNow" type="button">立即重连</button></div>
 <div id="app"></div>
 <div id="modal"></div>
+<div id="intel"></div>
+<div id="feedbar"></div>
 <div class="toast" id="toast"></div>
 
 <script src="/common/room-client.js"></script><!-- 公共房间客户端(连接/重连/改名/toast);见 prototype/common/client/ -->
@@ -170,14 +202,17 @@ let pickSel=null;                 // 轮抽:选中的牌 id
 let declSel=[];                   // 声明:选中的牌 id 列表
 let tgtSel=null, tgt2=[], lookSel=null, giveSel=null, takeSel=null, offerSel=null; // 结算面板的选择
 let modal=null;
+let lastFeedId=null;               // 已播报过的公开动态 id(首包不播)
+let intelQ=[];                     // 待弹的当场情报 [{seat,note}]
+let lastTickAt=0, clockOffset=0;   // 讨论倒计时:serverNow - Date.now()
 
 const RC=RoomClient.create({
   wsPath: code=>"/api/ninja/"+code+"/ws",
   errorText:{NOT_SETUP:"对局已开始,不能改设置/座位",BAD_CONFIG:"配置不合法",PLAYER_COUNT:"人数要在 4~11 之间",NOT_DRAFT:"现在不是轮抽阶段",NOT_IN_HAND:"这张牌不在手里",
     NOT_DECLARE:"现在不是声明阶段",DEAD:"已死亡的座位不能出牌",BAD_CARDS:"只能声明本阶段、未作废的牌",NOT_RESOLVE:"现在没有轮到你结算",NOT_YOUR_CARD:"不是你的牌",BAD_TARGET:"目标不合法",
-    BAD_PICK:"要从翻出的牌里挑",BAD_LOOK:"先选看标记还是看流派牌",BAD_SWAP:"交换要各选一枚",NOT_REACT:"现在没有反应窗",NOT_ROUND_END:"本轮还没结束",BAD_CARD:"未知的牌"},
-  beforeConnect(){ state=null; closeModal(); resetSel(); },
-  onState(m){ const prev=state; state=m; afterState(prev); autoSeat(); render(); },
+    BAD_PICK:"要从翻出的牌里挑",BAD_LOOK:"先选看标记还是看流派牌",BAD_SWAP:"交换要各选一枚",NOT_REACT:"现在没有反应窗",NOT_ROUND_END:"本轮还没结束",BAD_CARD:"未知的牌",NOT_TALK:"现在不是讨论时间",NOT_STARTED:"开局后才能喊话",EMPTY:"说点什么再发"},
+  beforeConnect(){ state=null; closeModal(); resetSel(); lastFeedId=null; },
+  onState(m){ const prev=state; state=m; clockOffset=(m.serverNow||Date.now())-Date.now(); afterState(prev); autoSeat(); render(); },
   onMessage(){},
   onClosed(){ state=null; closeModal(); render(); },
   onRenamed(){ render(); },
@@ -220,12 +255,70 @@ function houseCard(h,label){
 }
 function curActSeat(){ const ms=mySeats(); if(!ms.length) return null; if(actSeat==null||!ms.includes(actSeat)) actSeat=ms[0]; return actSeat; }
 function afterState(prev){
+  pushFeed(); pushIntel();
   if(prev&&(prev.phase!==state.phase||prev.sub!==state.sub||prev.round!==state.round||prev.step!==state.step||prev.cur!==state.cur||JSON.stringify(prev.pending&&[prev.pending.seat,prev.pending.stage,prev.pending.card&&prev.pending.card.id])!==JSON.stringify(state.pending&&[state.pending.seat,state.pending.stage,state.pending.card&&state.pending.card.id]))) resetSel();
+}
+/* ---- 公开动态横幅:新来的动态逐条播报(首包不播)---- */
+const FEED_SKIP={phase:1};
+function pushFeed(){
+  const fd=state.feed||[], maxId=fd.reduce((a,f)=>Math.max(a,f.id),0);
+  if(lastFeedId==null){ lastFeedId=maxId; return; }
+  const fresh=fd.filter(f=>f.id>lastFeedId); lastFeedId=Math.max(lastFeedId,maxId);
+  for(const f of fresh){
+    if(FEED_SKIP[f.kind]) continue;
+    if(f.kind==="say"&&state.youHold.includes(f.actor)) continue;            // 自己的喊话不弹
+    if(f.kind==="whisper"&&(state.youHold.includes(f.actor)||state.youHold.includes(f.targets[0]))) continue; // 悄悄话当事人另有提示
+    showBanner(f.icon||"•",feedText(f),f.kind);
+  }
+}
+function feedText(f){ return f.kind==="say"?`${f.actor}号 喊话:${f.text.replace(/^\d+号:/,"")}`:f.text; }
+function showBanner(icon,text,kind){
+  const bar=$("#feedbar"); if(!bar) return;
+  while(bar.children.length>=3) bar.firstChild.remove();
+  const el=document.createElement("div"); el.className="fb k-"+kind; el.innerHTML=`<span class="ic">${esc(icon)}</span><span class="tx">${esc(text)}</span>`;
+  const ttl=kind==="kill"||kind==="death"||kind==="react"||kind==="dm"?9000:kind==="whisper"?4000:6500;
+  const kill=()=>{ el.classList.add("out"); setTimeout(()=>el.remove(),380); };
+  el.onclick=kill; bar.appendChild(el); setTimeout(kill,ttl);
+}
+/* ---- 当场情报:本人新拿到的 pop 情报 / 收到的悄悄话 ---- */
+function seenKey(n){ return "ninja-seen-"+(RC.code||state.roomCode)+"-"+n; }
+function getSeen(n){ try{ const v=localStorage.getItem(seenKey(n)); return v==null?null:+v; }catch(e){ return null; } }
+function setSeen(n,v){ try{ localStorage.setItem(seenKey(n),String(v)); }catch(e){} }
+function pushIntel(){
+  for(const n of state.youHold){
+    const s=state.seats[n]; if(!s||!s.notes) continue;
+    const items=(s.notes||[]).filter(x=>x.id).map(x=>({t:"note",id:x.id,x})).concat((s.msgs||[]).filter(m=>m.to===n).map(m=>({t:"dm",id:m.id,x:m})));
+    const maxId=items.reduce((a,i)=>Math.max(a,i.id),0);
+    const seen=getSeen(n);
+    if(seen==null){ setSeen(n,maxId); continue; }                                 // 第一次进这个房:旧情报不补弹
+    for(const it of items.filter(i=>i.id>seen).sort((a,b)=>a.id-b.id)){
+      if(it.t==="note"&&it.x.pop) intelQ.push({seat:n,note:it.x});
+      if(it.t==="dm") showBanner("🤫",`${it.x.from}号 悄悄对${state.youHold.length>1?" "+n+"号 ":"你"}说:${it.x.text}`,"dm");
+    }
+    if(maxId>seen) setSeen(n,maxId);
+  }
+  renderIntel();
+}
+function renderIntel(){
+  const box=$("#intel"); if(!box) return;
+  const it=intelQ[0]; if(!it||!DATA){ box.innerHTML=""; return; }
+  const x=it.note, src=x.src&&C[x.src]?x.src:null, d=src?C[src]:null;
+  let pics="";
+  if(x.house) pics+=houseCard(x.house);
+  if(x.card) pics+=cardHtml({id:"i"+x.id,key:x.card.key,num:x.card.num},{big:true,dim:x.card.burnt,badge:x.card.burnt?"作废":null});
+  if(x.token!=null) pics+=`<div class="hcard unknown" style="width:92px;height:130px;flex-direction:column;color:var(--gold)"><div style="font-size:40px;font-weight:900">${x.token}</div><div>分标记</div></div>`;
+  box.innerHTML=`<div class="mask"><div class="sheet intel"><h2>${d?d.icon:"🔍"} ${state.youHold.length>1?it.seat+"号 ":""}${d?esc(cbase(src))+" · ":""}看到的情报<span class="x" data-a="intelOk">×</span></h2>
+    ${x.seat!=null&&x.house?`<div class="big">${x.seat}号 ${esc(nameOf(state.seats[x.seat]||{holderDevices:[]}))} 的流派牌是 ${houseHtml(x.house)}</div>`:""}
+    ${pics?`<div class="row">${pics}</div>`:""}
+    <div class="note" style="text-align:left;margin-top:10px">${esc(x.text)}</div>
+    <div class="hint">之后在下面「🔒 私密情报」里随时能翻到。${intelQ.length>1?` 还有 ${intelQ.length-1} 条。`:""}</div>
+    <div class="row" style="margin-top:10px"><button class="primary grow" data-a="intelOk" style="padding:11px">知道了</button></div></div></div>`;
 }
 // 一机多座:自动切到"该行动"的座位
 function needsAct(n){
   const s=state.seats[n]; if(!s) return false;
   if(state.phase==="draft") return !s.picked;
+  if(state.phase==="night"&&state.sub==="talk") return !s.dead&&!s.ready;
   if(state.phase==="night"&&state.sub==="declare") return !s.dead&&!s.declared;
   if(state.phase==="night"&&state.pending) return state.pending.seat===n;
   return false;
@@ -270,6 +363,15 @@ function roundWhy(r){
 /* ============ 渲染 ============ */
 function render(){
   const app=$("#app");
+  const inp=$("#say-text"), keep=inp?{v:inp.value,f:document.activeElement===inp,ss:inp.selectionStart,se:inp.selectionEnd}:null; // 重渲染不吃掉正在打的字
+  const toSel=$("#say-to"), keepTo=toSel?toSel.value:null;
+  renderInner();
+  if(keep){ const i2=$("#say-text"); if(i2){ i2.value=keep.v; if(keep.f){ i2.focus(); try{ i2.setSelectionRange(keep.ss,keep.se); }catch(e){} } } }
+  if(keepTo!=null){ const t2=$("#say-to"); if(t2&&[...t2.options].some(o=>o.value===keepTo)) t2.value=keepTo; }
+  updateTalkClock();
+}
+function renderInner(){
+  const app=$("#app");
   let h='<h1>忍者之夜<span class="st">NINJA</span></h1><div class="sub">NIGHT OF THE NINJA · 线上牌桌房间</div>';
   if(!state){
     app.innerHTML=h+RoomClient.connectFormHtml(RC,{title:"加入房间",hint:"同一房间码即进同一桌。系统暗发流派牌、手机上轮抽忍者牌;夜晚每阶段各自声明出哪几张,收齐统一翻开按号结算;谁看了谁的牌只有自己知道。人不在一起也能玩。"})
@@ -309,7 +411,9 @@ function viewSetup(){
   for(const st of Object.values(DATA.nameSets)){ const on=(cfg.names||DATA.defaultNames)===st.key;
     h+=`<label style="display:flex;gap:8px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:6px;cursor:pointer${on?";border-color:var(--gold);background:rgba(217,164,65,.08)":""}"><input type="radio" name="names" data-a="names" data-k="${st.key}" ${on?"checked":""} style="width:auto;margin-top:4px"><span><b>${esc(st.name)}</b><small style="display:block;font-size:12px;color:var(--fg-soft)">${esc(st.note)} · ${esc(st.houses.crane)} / ${esc(st.houses.lotus)} / ${esc(st.houses.ronin)};${["spy","mystic","shapeshifter","gravedigger","troublemaker","merchant","thief","judge","blind","shinobi","mirror","martyr","mastermind"].map(k=>esc(st.cards[k])).join(" ")}</small></span></label>`; }
   h+=`</div><div class="card"><h2>房规</h2>
-    <div class="row"><label>获胜分数<select id="cf-points" style="width:auto;margin-top:4px">${[6,7,8,9,10,11,12,13,14,15].map(n=>`<option value="${n}" ${cfg.points===n?"selected":""}>${n} 分${n===10?"(官方)":""}</option>`).join("")}</select></label></div>
+    <div class="row"><label>获胜分数<select id="cf-points" style="width:auto;margin-top:4px">${[6,7,8,9,10,11,12,13,14,15].map(n=>`<option value="${n}" ${cfg.points===n?"selected":""}>${n} 分${n===10?"(官方)":""}</option>`).join("")}</select></label>
+      <label>每阶段讨论<select id="cf-talk" style="width:auto;margin-top:4px">${(DATA.talkChoices||[0,30]).map(n=>`<option value="${n}" ${(cfg.talkSecs??DATA.defaultTalk)===n?"selected":""}>${n?n+" 秒":"关(直接声明)"}</option>`).join("")}</select></label></div>
+    <div class="hint">讨论时间:每个夜晚阶段开始前留出时间喊话、谈条件、威胁;全员点「说完了」会提前结束。</div>
     <div class="hint" style="margin-top:8px">荣誉标记各面值枚数(35 枚;默认 2 分 ×14、3 分 ×14、4 分 ×7,按简中说明书;与实卡不符可改):</div>
     <div class="cfg">${[2,3,4].map(v=>`<label>${v} 分<input type="number" min="0" max="99" id="cf-t${v}" value="${cfg.tokens[v]}"></label>`).join("")}</div>
     <div class="hint">共 ${[2,3,4].reduce((a,v)=>a+(cfg.tokens[v]||0),0)} 枚。本机改动即时同步给全房。</div>
@@ -325,9 +429,12 @@ function viewGame(){
   let h=viewScore()+viewPhases()+viewStatus();
   if(mySeats().length){
     if(state.phase==="draft") h+=viewDraft();
+    else if(state.phase==="night"&&state.sub==="talk") h+=viewTalk();
     else if(state.phase==="night") h+=viewNight();
   }
   if(state.phase==="night"&&state.sub==="resolve") h+=viewQueue();
+  h+=viewFeed();
+  if(mySeats().length&&state.sub!=="talk") h+=viewChat(false);
   if(state.phase==="roundEnd"||state.phase==="over") h+=viewRoundEnd();
   if(mySeats().length&&state.phase!=="over") h+=viewMine();
   h+=viewPlayers();
@@ -347,7 +454,8 @@ function viewStatus(){
   if(state.phase==="over") return `<div class="status">🏆 ${state.result.winners.join("/")}号 达到 ${state.result.need} 分,获胜!</div>`;
   if(state.phase==="roundEnd") return `<div class="status">第 ${state.round} 轮结束 · ${esc(roundWhy(state.roundResult))}<small>任何人点「下一轮」重新发牌</small></div>`;
   if(state.phase==="draft"){ const left=seatsArr().filter(s=>!s.picked).length; return `<div class="status">轮抽 · ${state.sub==="pick1"?"从 3 张里留 1 张":"从收到的 2 张里再留 1 张"}<small>还有 ${left} 人未选;全员选完一起传牌</small></div>`; }
-  const pn=PH[state.phaseKey]?PH[state.phaseKey].name:"";
+  const pn=PH[state.phaseKey]?phaseName(state.phaseKey):"";
+  if(state.sub==="talk"){ const left=seatsArr().filter(s=>!s.dead&&!s.ready).length; return `<div class="status">夜晚 · ${esc(pn)}阶段 · 🗣 讨论 <span id="talk-cd-s"></span><small>喊话、谈条件、威胁都趁现在;还有 ${left} 人没点「说完了」,时间到自动进入声明</small></div>`; }
   if(state.sub==="declare"){ const left=seatsArr().filter(s=>!s.dead&&!s.declared).length; return `<div class="status">夜晚 · ${esc(pn)}阶段 · 声明<small>每位存活者声明打出的${esc(pn)}牌或跳过;还有 ${left} 人未声明,收齐后统一翻开</small></div>`; }
   const p=state.pending;
   if(!p) return `<div class="status">夜晚 · ${esc(pn)}阶段 · 结算中</div>`;
@@ -375,7 +483,7 @@ function viewNight(){
   const me=curActSeat(), s=state.seats[me];
   if(state.sub==="declare"){
     if(s.dead) return `<div class="card secret"><h2>💀 ${me}号 已死亡</h2>${seatTabs()}<div class="hint">死人不再出牌,但可以继续说话、出主意。</div></div>`;
-    const pk=state.phaseKey, pn=PH[pk].name, mine=(s.hand||[]).filter(c=>C[c.key].phase===pk&&!c.burnt);
+    const pk=state.phaseKey, pn=phaseName(pk), mine=(s.hand||[]).filter(c=>C[c.key].phase===pk&&!c.burnt);
     let h=`<div class="card secret act"><h2>🌙 ${esc(pn)}阶段 · 声明 <span class="tag">${me}号</span></h2>${seatTabs()}`;
     if(s.declared){ h+=`<div class="hint">已声明${s.declaredIds&&s.declaredIds.length?`打出 ${s.declaredIds.length} 张`:"跳过"},等其他人…(收齐前还可以改)</div>`; }
     if(!mine.length) h+=`<div class="hint">你手里没有${esc(pn)}牌。点「跳过」—— 别人看不出你有没有。</div>`;
@@ -465,21 +573,74 @@ function viewPlayers(){
   const p=state.pending;
   for(const s of seatsArr()){
     const mine=state.youHold.includes(s.seatNo), acting=p&&(p.stage==="react"?p.target===s.seatNo:p.seat===s.seatNo);
-    const waiting=state.phase==="draft"?!s.picked:state.phase==="night"&&state.sub==="declare"?(!s.dead&&!s.declared):false;
+    const waiting=state.phase==="draft"?!s.picked:state.phase==="night"&&state.sub==="declare"?(!s.dead&&!s.declared):state.phase==="night"&&state.sub==="talk"?(!s.dead&&!s.ready):false;
+    const marks=seatMarks(s.seatNo);
     h+=`<div class="pl${acting?" act":""}${mine?" mine":""}${s.dead?" dead":""}"><div class="grow"><div class="ph"><span class="no">${s.seatNo}</span><span class="nm">${esc(nameOf(s))||"空位"}</span>
       ${s.house&&(s.revealed||state.phase==="roundEnd"||state.phase==="over")?houseHtml(s.house):mine&&s.house?`<span class="chip gold">我:${esc(hname(s.house))}</span>`:""}
-      ${s.dead?`<span class="bd dead">💀 死亡</span>`:""}${acting?`<span class="bd on">▶ 行动中</span>`:""}${waiting?`<span class="bd">⏳ 未${state.phase==="draft"?"选":"声明"}</span>`:(state.phase==="draft"||(state.phase==="night"&&state.sub==="declare"))&&!s.dead?`<span class="bd ok">✓</span>`:""}
+      ${s.dead?`<span class="bd dead">💀 死亡</span>`:""}${acting?`<span class="bd on">▶ 行动中</span>`:""}${waiting?`<span class="bd">⏳ ${state.phase==="draft"?"未选":state.sub==="talk"?"还在说":"未声明"}</span>`:(state.phase==="draft"||(state.phase==="night"&&(state.sub==="declare"||state.sub==="talk")))&&!s.dead?`<span class="bd ok">✓${state.sub==="talk"?" 说完了":""}</span>`:""}
       <span class="stars" title="${s.tokenCount} 枚">${stars(s.tokenCount)}</span></div>
+      ${marks?`<div>${marks}</div>`:""}${s.say?`<div class="bub">💬 ${esc(s.say.text)}</div>`:""}
       <div class="lb">本轮打出</div><div class="strip">${s.played.length?s.played.map(c=>cardHtml(c,{mini:true})).join(""):`<span class="hint" style="margin:0">—</span>`}</div></div>
       <div class="hd">${Array.from({length:Math.max(0,s.handCount-s.faceUp.length)}).map(()=>backHtml(true)).join("")}${s.faceUp.map(c=>cardHtml(c,{mini:true})).join("")}</div></div>`;
   }
   return h+`</div>`;
 }
+// 座位标记:本轮谁对他做过什么(来自公开动态)
+const MARK_KINDS={look:"",swap:"",kill:"kill",token:"tok",reveal:"tok",react:"kill"};
+function seatMarks(n){
+  const out=[];
+  for(const f of state.feed||[]){
+    if(!(f.kind in MARK_KINDS)||f.actor==null||!f.targets.includes(n)||f.actor===n) continue;
+    const verb=f.kind==="look"?"看过":f.kind==="swap"?"可能调换":f.kind==="kill"?"要杀":f.kind==="react"?"被反杀于":f.kind==="token"?"动过标记":"公开";
+    out.push(`<span class="mk ${MARK_KINDS[f.kind]}" title="${esc(f.text)}">${esc(f.icon)} ${f.actor}号${verb}</span>`);
+  }
+  return out.join("");
+}
+function viewFeed(){
+  const fd=(state.feed||[]).filter(f=>f.kind!=="phase").slice().reverse(); // 阶段提示不进列表(翻牌那条就是分隔)
+  if(!fd.length) return "";
+  const shown=fd.slice(0,10);
+  const row=f=>`<div class="fi k-${f.kind}"><span class="ic">${esc(f.icon||"•")}</span><span>${esc(feedText(f))}</span></div>`;
+  return `<div class="card feed"><h2>📢 本轮动态 <span class="tag">谁对谁做了什么 · 公开</span></h2>${shown.map(row).join("")}${fd.length>10?`<details><summary>更早的 ${fd.length-10} 条</summary>${fd.slice(10).map(row).join("")}</details>`:""}</div>`;
+}
+function quickPhrases(){ return [`我是${famName("crane")}的`,`我是${famName("lotus")}的`,`我是${famName("ronin")}`,"别杀我!","我手里有反击牌","我们合作吧","放我一马,下轮报答","你在说谎","我啥牌都没有","谁动我我就反杀谁"]; }
+function viewChat(talk){
+  const me=curActSeat(); if(me==null) return "";
+  const others=seatsArr().map(x=>x.seatNo).filter(n=>n!==me);
+  const msgs=(state.seats[me].msgs||[]).filter(m=>m.round===state.round).slice(-8);
+  return `<div class="${talk?"":"card "}chat">${talk?"":`<h2>💬 喊话 / 悄悄话 <span class="tag">以 ${me}号 身份</span></h2>`}
+    <div class="row"><select id="say-to" style="width:auto"><option value="">📢 对全场喊</option>${others.map(n=>`<option value="${n}">🤫 悄悄对 ${n}号</option>`).join("")}</select>
+      <input id="say-text" class="grow" maxlength="${DATA.sayMax||60}" placeholder="说点什么…(回车发送)" style="width:auto"><button class="sm primary" data-a="sayGo">发送</button></div>
+    <div class="qp">${quickPhrases().map(t=>`<button class="ghost" data-a="sayQuick" data-t="${esc(t)}">${esc(t)}</button>`).join("")}</div>
+    ${msgs.length?`<div class="hint">本轮悄悄话(只有你们俩看得到):</div>${msgs.map(m=>`<div class="dm ${m.to===me?"in":"out"}">${m.to===me?`🤫 ${m.from}号 → 你`:`你 → ${m.to}号`}:${esc(m.text)}</div>`).join("")}`:""}
+    <div class="hint">喊话所有人都看得到;悄悄话只有对方看得到内容,但大家会看到「谁对谁说了悄悄话」。可以说谎。</div></div>`;
+}
+function viewTalk(){
+  const me=curActSeat(), s=state.seats[me];
+  let h=`<div class="card act"><h2>🗣 讨论时间 · 下一步 ${esc(phaseName(state.phaseKey))}阶段 <span class="tag">${me}号</span></h2>${seatTabs()}
+    <div class="talkcd" id="talk-cd">--</div>
+    <div class="hint" style="text-align:center;margin-top:0">线下的嘴炮环节:亮身份(真假都行)、拉同盟、谈交易、放狠话。时间到或全员说完了才进入声明。</div>`;
+  if(s.dead) h+=`<div class="hint">💀 你已死亡,可以继续说话、出主意,不拦进度。</div>`;
+  else h+=`<div class="row" style="margin-top:8px"><button class="${s.ready?"":"ok "}grow" data-a="ready" data-r="${s.ready?0:1}" style="padding:11px;font-size:15px">${s.ready?"↩︎ 我还要说":"✓ 我说完了"}</button></div>`;
+  return h+`<div style="margin-top:10px">${viewChat(true)}</div></div>`;
+}
+function talkRemain(){ if(!state||state.sub!=="talk"||state.talkStartedAt==null) return null; return Math.max(0,Math.ceil((state.talkStartedAt+state.config.talkSecs*1000-(Date.now()+clockOffset))/1000)); }
+function updateTalkClock(){
+  const rem=talkRemain(); if(rem==null) return;
+  const t=rem+" 秒", a=$("#talk-cd"), b=$("#talk-cd-s"); if(a) a.textContent=t; if(b) b.textContent="· 剩 "+t;
+  if(rem<=0&&Date.now()-lastTickAt>2000&&RC.connected&&RC.ws&&RC.ws.readyState===1){ lastTickAt=Date.now(); RC.ws.send(JSON.stringify({type:"tick"})); }
+}
+setInterval(updateTalkClock,1000);
+function sendSay(text){
+  const me=curActSeat(); if(me==null||!text) return;
+  const to=($("#say-to")||{}).value||"";
+  act("say",Object.assign({seatNo:me,text},to?{to:+to}:{}));
+}
 function viewNotes(){
   const ms=mySeats(); if(!ms.length) return "";
   let h="";
   for(const n of ms){ const s=state.seats[n], notes=(s.notes||[]).filter(x=>x.round===state.round);
-    if(notes.length) h+=`<div class="card secret"><h2>🔒 ${n}号 的私密情报 <span class="tag">本轮 · 只有你看得到</span></h2>${notes.map(x=>`<div class="note">${esc(x.text)}</div>`).join("")}</div>`; }
+    if(notes.length) h+=`<div class="card secret"><h2>🔒 ${n}号 的私密情报 <span class="tag">本轮 · 只有你看得到 · 看完会当场弹出</span></h2>${notes.map(x=>`<div class="note">${esc(x.text)}</div>`).join("")}</div>`; }
   return h;
 }
 function viewRoundEnd(){
@@ -532,14 +693,20 @@ document.addEventListener("click",e=>{
     case "reactGo": if(tgtSel) act("react",{seatNo:curActSeat(),cardId:tgtSel}); break;
     case "reactNone": if(confirm("不翻反应牌,接受死亡?")) act("react",{seatNo:curActSeat(),cardId:null}); break;
     case "nextRound": act("nextRound"); break;
+    case "intelOk": intelQ.shift(); renderIntel(); break;
+    case "ready": act("ready",{seatNo:curActSeat(),ready:b.dataset.r==="1"}); break;
+    case "sayGo": { const i=$("#say-text"); const v=(i&&i.value||"").trim(); if(!v) break; sendSay(v); i.value=""; break; }
+    case "sayQuick": sendSay(b.dataset.t); break;
     case "newGame": if(state.phase==="over"||state.phase==="roundEnd"||confirm("终止本局回到准备阶段?所有标记清零。")) act("newGame"); break;
   }
 });
 document.addEventListener("change",e=>{
   const t=e.target;
   if(t.id==="cf-points") act("setConfig",{config:{points:+t.value}});
+  if(t.id==="cf-talk") act("setConfig",{config:{talkSecs:+t.value}});
   if(/^cf-t[234]$/.test(t.id)){ const v=+t.id.slice(4); act("setConfig",{config:{tokens:{[v]:Math.max(0,parseInt(t.value||"0",10))}}}); }
 });
+document.addEventListener("keydown",e=>{ if(e.key==="Enter"&&e.target.id==="say-text"&&!e.isComposing){ e.preventDefault(); const v=e.target.value.trim(); if(v){ sendSay(v); e.target.value=""; } } });
 document.getElementById("rcNow").onclick=()=>RC.reconnectNow();
 render();
 </script>

@@ -6,13 +6,16 @@
 //   - 流派牌 house 仅本人可见(被变形者对调过的本人也看不到 cantLook);被盗贼/判官/捣乱者亮出(revealed)、轮末(roundEnd/over)全公开。
 //   - 手牌 hand 仅本人可见(含已作废 burnt 标记);他人只见张数 handCount 与掘墓人面朝上留用的 faceUp。
 //   - 荣誉标记 tokens(面值)与总分 points 仅本人可见;他人只见枚数 tokenCount;终局 result.points 全公开。
-//   - 私密笔记 notes(密探/隐士/上忍/变形者/通灵商人看到的)仅本人可见。
+//   - 私密笔记 notes(密探/隐士/上忍/变形者/通灵商人看到的)仅本人可见;每条带递增 id,pop=true 的客户端看完当场弹窗。
+//   - 悄悄话 msgs(发给某一座位的私聊)只有收发双方可见;公开动态 feed 只记「几号对几号说了悄悄话」。
+//   - 公开动态 feed:谁的什么牌对谁做了什么(查看/击杀/反杀/公开/拿标记…)+ 喊话,带 actor/targets,客户端做横幅播报与座位标记。
 //   - 打出的牌 played、死亡 dead、结算队列 queue、当前待决 pending(谁在决定、什么牌、击杀目标)公开;待决的私密部分(掘墓人翻到的两张、通灵商人/变形者看到的)只下发给当事人 pendingMine。
-// 没有定时器:全部事件驱动。
+// 讨论时间(房规 talkSecs,0=关):每个夜晚阶段先进 sub=talk,全员点「说完了」或到点才进声明;没有服务端定时器,客户端按 serverNow 倒计时到点发 tick(幂等)。
 //
 // 动作 core.action(deviceId, {op,...}):
-//   setConfig{config:{points,tokens:{2,3,4}}} / startGame / draftPick{seatNo,cardId} / declare{seatNo,cards:[id]} / resolve{seatNo,...按牌} / react{seatNo,cardId|null} / nextRound / newGame
-// 阶段 phase:setup → draft(sub pick1 → pick2)→ night(sub declare → resolve,step 0..4 = 密探/隐士/骗徒/盲眼刺客/上忍)→ roundEnd → … → over
+//   setConfig{config:{points,tokens:{2,3,4},names,talkSecs}} / startGame / draftPick{seatNo,cardId} / ready{seatNo,ready} / declare{seatNo,cards:[id]} / resolve{seatNo,...按牌} / react{seatNo,cardId|null}
+//   / say{seatNo,text,to?}(喊话 / 悄悄话)/ nextRound / newGame / tick
+// 阶段 phase:setup → draft(sub pick1 → pick2)→ night(sub talk → declare → resolve,step 0..4 = 密探/隐士/骗徒/盲眼刺客/上忍)→ roundEnd → … → over
 
 import { RoomBase, clone } from "../../common/room-base.mjs";
 import { PHASES, CARD_BY_KEY, housesFor, houseFamily, houseRank, buildDeck, buildTokenPool, DEFAULT_TOKENS, DEFAULT_POINTS, TOKEN_VALUES, MIN_PLAYERS, MAX_PLAYERS, NAME_SETS, DEFAULT_NAMES, namesOf, houseNameIn, cardNameIn, phaseNameIn } from "./ninja-data.mjs";
@@ -22,15 +25,19 @@ function shuffle(arr, rng) {
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
 }
-export function defaultConfig() { return { points: DEFAULT_POINTS, tokens: { ...DEFAULT_TOKENS }, names: DEFAULT_NAMES }; } // names:牌名版本(见 ninja-data NAME_SETS),只影响显示/日志
+export const DEFAULT_TALK = 30; // 每阶段讨论秒数(0=关)
+export const TALK_CHOICES = [0, 15, 30, 45, 60, 90, 120];
+export const SAY_MAX = 60;      // 喊话 / 悄悄话字数上限
+export function defaultConfig() { return { points: DEFAULT_POINTS, tokens: { ...DEFAULT_TOKENS }, names: DEFAULT_NAMES, talkSecs: DEFAULT_TALK }; } // names:牌名版本(见 ninja-data NAME_SETS),只影响显示/日志
 const KILL_CARDS = ["blind", "shinobi"]; // 会触发镜僧/殉道者的击杀牌(判官不触发)
 
 export class NinjaCore extends RoomBase {
   static MIN_SEATS = MIN_PLAYERS;
   static MAX_SEATS = MAX_PLAYERS;
 
-  constructor(roomCode, seatCount, rng = Math.random) {
+  constructor(roomCode, seatCount, rng = Math.random, now = () => Date.now()) {
     super(roomCode, seatCount, rng);
+    this.now = now; // 注入时钟:sim 可改写
     this.config = defaultConfig();
     this._resetGame();
   }
@@ -49,9 +56,12 @@ export class NinjaCore extends RoomBase {
       dead: false,
       declared: null,    // 当前阶段的声明 [ids] / null=未声明
       tokens: [],        // 荣誉标记 [{id,v}](本人可见面值)
-      notes: [] };       // 私密笔记 [{round,text}]
+      ready: false,      // 讨论时间:点了「说完了」(公开)
+      say: null,         // 最近一次喊话 {id,text}(公开,本轮)
+      msgs: [],          // 悄悄话 [{id,round,from,to,text}](收发双方可见)
+      notes: [] };       // 私密笔记 [{id,round,text,pop,seat?,house?,card?}]
   }
-  _clearRoundSeat(s) { Object.assign(s, { house: null, cantLook: false, revealed: false, hand: [], kept: [], picked: null, burnt: [], faceUp: [], played: [], dead: false, declared: null, notes: [] }); }
+  _clearRoundSeat(s) { Object.assign(s, { house: null, cantLook: false, revealed: false, hand: [], kept: [], picked: null, burnt: [], faceUp: [], played: [], dead: false, declared: null, ready: false, say: null, notes: [] }); }
   _resetGame() {
     this.phase = "setup";   // setup | draft | night | roundEnd | over
     this.sub = null;        // draft: pick1|pick2;night: declare|resolve
@@ -67,9 +77,19 @@ export class NinjaCore extends RoomBase {
     this.history = [];
     this.result = null;
     this.log = [];
-    for (const s of Object.values(this.seats)) { this._clearRoundSeat(s); s.tokens = []; }
+    this.feed = [];         // 公开动态 [{id,round,step,kind,icon,actor,targets,text}]
+    this.seq = 0;           // feed / notes / msgs 共用递增 id
+    this.talkStartedAt = null;
+    for (const s of Object.values(this.seats)) { this._clearRoundSeat(s); s.tokens = []; s.msgs = []; }
   }
   _log(msg) { this.log.unshift(msg); if (this.log.length > 400) this.log.pop(); }
+  _seq() { return ++this.seq; }
+  // 公开动态:进 feed(带谁对谁)+ 日志;kind: phase/flip/look/kill/react/death/reveal/token/swap/info/void/round/say/whisper
+  _pub(text, o = {}) {
+    this.feed.push({ id: this._seq(), round: this.round, step: this.phase === "night" ? this.step : null, kind: o.kind || "info", icon: o.icon || "", actor: o.actor ?? null, targets: o.targets || [], text });
+    if (this.feed.length > 300) this.feed.shift();
+    if (!o.noLog) this._log(text);
+  }
 
   addSeat(id) { if (this.phase !== "setup") return { error: "NOT_SETUP" }; return super.addSeat(id); }
   removeSeat(id) { if (this.phase !== "setup") return { error: "NOT_SETUP" }; return super.removeSeat(id); }
@@ -92,7 +112,7 @@ export class NinjaCore extends RoomBase {
     this.seats[n].tokens.push(t);
     return true;
   }
-  _note(n, text) { this.seats[n].notes.push({ round: this.round, text }); }
+  _note(n, text, extra = {}) { this.seats[n].notes.push({ id: this._seq(), round: this.round, text, pop: false, ...extra }); }
   // 牌名版本(房规):流派名 / 牌名 / 阶段名 / 派名
   hn(h) { return houseNameIn(this.config.names, h); }
   cn(card) { return cardNameIn(this.config.names, card); }
@@ -107,6 +127,9 @@ export class NinjaCore extends RoomBase {
       case "setConfig": return this._setConfig(msg.config);
       case "startGame": return this._startGame();
       case "draftPick": return this._draftPick(id, msg);
+      case "ready": return this._ready(id, msg);
+      case "say": return this._say(id, msg);
+      case "tick": return this.tick();
       case "declare": return this._declare(id, msg);
       case "resolve": return this._resolve(id, msg);
       case "react": return this._react(id, msg);
@@ -121,6 +144,7 @@ export class NinjaCore extends RoomBase {
     const cfg = clone(this.config);
     if (c.points !== undefined) { if (!(Number.isInteger(c.points) && c.points >= 1 && c.points <= 50)) return { error: "BAD_CONFIG" }; cfg.points = c.points; }
     if (c.names !== undefined) { if (!NAME_SETS[c.names]) return { error: "BAD_CONFIG" }; cfg.names = c.names; }
+    if (c.talkSecs !== undefined) { if (!(Number.isInteger(c.talkSecs) && c.talkSecs >= 0 && c.talkSecs <= 300)) return { error: "BAD_CONFIG" }; cfg.talkSecs = c.talkSecs; }
     if (c.tokens !== undefined) {
       if (!c.tokens || typeof c.tokens !== "object") return { error: "BAD_CONFIG" };
       const t = {};
@@ -160,7 +184,7 @@ export class NinjaCore extends RoomBase {
     this.aside = deck; this.discard = [];
     this.queue = []; this.cur = 0; this.pending = null; this.step = 0;
     this.phase = "draft"; this.sub = "pick1";
-    this._log(`第 ${this.round} 轮:流派牌已暗发,每人 3 张忍者牌,轮抽开始(留 1 张,其余传给下家 = 下一号)`);
+    this._pub(`第 ${this.round} 轮:流派牌已暗发,每人 3 张忍者牌,轮抽开始(留 1 张,其余传给下家 = 下一号)`, { kind: "phase", icon: "🌒" });
   }
 
   // ───────── 轮抽 ─────────
@@ -194,10 +218,54 @@ export class NinjaCore extends RoomBase {
 
   // ───────── 夜晚:声明 ─────────
   _beginStep(i) {
-    this.step = i; this.sub = "declare"; this.queue = []; this.cur = 0; this.pending = null;
-    for (const n of this.seatNos()) this.seats[n].declared = this.seats[n].dead ? [] : null; // 死人自动跳过
-    this._log(`夜晚 · ${this.pn(i)}阶段:请每位存活者声明打出的牌(或跳过)`);
+    this.step = i; this.queue = []; this.cur = 0; this.pending = null;
+    if (this.config.talkSecs > 0) {
+      this.sub = "talk"; this.talkStartedAt = this.now();
+      for (const n of this.seatNos()) this.seats[n].ready = this.seats[n].dead; // 死人可以说话但不拦进度
+      this._pub(`夜晚 · ${this.pn(i)}阶段:讨论时间 ${this.config.talkSecs} 秒(全员点「说完了」可提前进入声明)`, { kind: "phase", icon: "🗣" });
+      return this._checkReady();
+    }
+    this._openDeclare();
+  }
+  _openDeclare() {
+    this.sub = "declare"; this.talkStartedAt = null;
+    for (const n of this.seatNos()) { this.seats[n].ready = false; this.seats[n].declared = this.seats[n].dead ? [] : null; } // 死人自动跳过
+    this._pub(`夜晚 · ${this.pn(this.step)}阶段:请每位存活者声明打出的牌(或跳过)`, { kind: "phase", icon: "🌙" });
     this._checkDeclared();
+  }
+  _checkReady() { if (this.sub === "talk" && this.seatNos().every((n) => this.seats[n].ready)) this._openDeclare(); }
+  _ready(id, msg) {
+    if (this.phase !== "night" || this.sub !== "talk") return { error: "NOT_TALK" };
+    const n = Number(msg.seatNo);
+    if (!this.isHolder(id, n)) return { error: "NOT_HOLDER" };
+    if (this.seats[n].dead) return { error: "DEAD" };
+    this.seats[n].ready = msg.ready !== false;
+    this._checkReady();
+    return { ok: true };
+  }
+  // 客户端到点发 tick:讨论时间到 → 进声明(幂等;没变化返回 changed:false,DO 不广播)
+  tick() {
+    if (this.phase === "night" && this.sub === "talk" && this.talkStartedAt != null && this.now() - this.talkStartedAt >= this.config.talkSecs * 1000) { this._openDeclare(); return { ok: true, changed: true }; }
+    return { ok: true, changed: false };
+  }
+  // 喊话(公开,进动态)/ 悄悄话(to=座位,只有双方看得到内容;动态里只记谁对谁说了)
+  _say(id, msg) {
+    if (this.phase === "setup") return { error: "NOT_STARTED" };
+    const n = Number(msg.seatNo);
+    if (!this.isHolder(id, n)) return { error: "NOT_HOLDER" };
+    const text = String(msg.text ?? "").replace(/\s+/g, " ").trim().slice(0, SAY_MAX);
+    if (!text) return { error: "EMPTY" };
+    if (msg.to != null) {
+      const t = Number(msg.to);
+      if (!this._validSeat(t) || t === n) return { error: "BAD_TARGET" };
+      const m = { id: this._seq(), round: this.round, from: n, to: t, text };
+      for (const k of [n, t]) { const box = this.seats[k].msgs; box.push(m); if (box.length > 60) box.shift(); }
+      this._pub(`${n}号 对 ${t}号 说了悄悄话`, { kind: "whisper", icon: "🤫", actor: n, targets: [t], noLog: true });
+      return { ok: true };
+    }
+    this.seats[n].say = { id: this._seq(), text };
+    this._pub(`${n}号:${text}`, { kind: "say", icon: "💬", actor: n, noLog: true });
+    return { ok: true };
   }
   _declare(id, msg) {
     if (this.phase !== "night" || this.sub !== "declare") return { error: "NOT_DECLARE" };
@@ -225,8 +293,8 @@ export class NinjaCore extends RoomBase {
     }
     entries.sort((a, b) => (a.card.num ?? 99) - (b.card.num ?? 99) || a.owner - b.owner);
     this.queue = entries; this.cur = 0; this.sub = "resolve";
-    if (!entries.length) this._log(`${this.pn(this.step)}阶段:无人出牌`);
-    else this._log(`${this.pn(this.step)}阶段翻牌:${entries.map((e) => `${e.owner}号「${this.cn(e.card)}」`).join("、")},按编号依次结算`);
+    if (!entries.length) this._pub(`${this.pn(this.step)}阶段:无人出牌`, { kind: "flip", icon: "🂠" });
+    else this._pub(`${this.pn(this.step)}阶段翻牌:${entries.map((e) => `${e.owner}号「${this.cn(e.card)}」`).join("、")},按编号依次结算`, { kind: "flip", icon: "🂠", targets: [...new Set(entries.map((e) => e.owner))] });
     this._advance();
   }
   // 推进结算队列:给下一张未结算的牌开待决;队列空则进下一阶段 / 揭示
@@ -234,7 +302,7 @@ export class NinjaCore extends RoomBase {
     while (this.cur < this.queue.length) {
       const q = this.queue[this.cur];
       if (q.done) { this.cur++; continue; }
-      if (this.seats[q.owner].dead) { q.void = true; q.done = true; this._log(`${q.owner}号 已死亡,「${this.cn(q.card)}」作废`); this.cur++; continue; }
+      if (this.seats[q.owner].dead) { q.void = true; q.done = true; this._pub(`${q.owner}号 已死亡,「${this.cn(q.card)}」作废`, { kind: "void", icon: "✖", actor: q.owner }); this.cur++; continue; }
       this.pending = { stage: "main", seat: q.owner, card: q.card };
       return;
     }
@@ -256,40 +324,42 @@ export class NinjaCore extends RoomBase {
     switch (card.key) {
       case "spy": {
         const t = Number(msg.target); if (!other(t)) return { error: "BAD_TARGET" };
-        this._note(n, `密探:${this._hdesc(t)}`); this._log(`${who} 的${this.cn({key:"spy"})}查看了 ${t}号 的流派牌`);
+        this._note(n, `${this.cn({key:"spy"})}:${this._hdesc(t)}`, { pop: true, src: "spy", seat: t, house: this.seats[t].house });
+        this._pub(`${who} 的${this.cn({key:"spy"})}查看了 ${t}号 的流派牌`, { kind: "look", icon: "👁", actor: n, targets: [t] });
         return this._finishCard(), { ok: true };
       }
       case "mystic": {
         const t = Number(msg.target); if (!other(t)) return { error: "BAD_TARGET" };
         const h = this.seats[t].hand, c = h.length ? h[Math.floor(this.rng() * h.length)] : null;
-        this._note(n, `隐士:${this._hdesc(t)}${c ? `;他手里有一张「${this.cn(c)}」${this.seats[t].burnt.includes(c.id) ? "(已作废)" : ""}` : ";他手里没有忍者牌了"}`);
-        this._log(`${who} 的${this.cn({key:"mystic"})}查看了 ${t}号 的流派牌和一张手牌`);
+        this._note(n, `${this.cn({key:"mystic"})}:${this._hdesc(t)}${c ? `;他手里有一张「${this.cn(c)}」${this.seats[t].burnt.includes(c.id) ? "(已作废)" : ""}` : ";他手里没有忍者牌了"}`,
+          { pop: true, src: "mystic", seat: t, house: this.seats[t].house, card: c ? { key: c.key, num: c.num ?? null, burnt: this.seats[t].burnt.includes(c.id) } : null });
+        this._pub(`${who} 的${this.cn({key:"mystic"})}查看了 ${t}号 的流派牌和一张手牌`, { kind: "look", icon: "🔮", actor: n, targets: [t] });
         return this._finishCard(), { ok: true };
       }
       case "shapeshifter": {
         if (p.stage === "main") {
           const ts = Array.isArray(msg.targets) ? msg.targets.map(Number) : [];
           if (ts.length !== 2 || ts[0] === ts[1] || !ts.every((t) => this._validSeat(t) && !this.seats[t].revealed)) return { error: "BAD_TARGET" };
-          this._note(n, `变形者:${this._hdesc(ts[0])};${this._hdesc(ts[1])}`);
+          this._note(n, `${this.cn({key:"shapeshifter"})}:${this._hdesc(ts[0])};${this._hdesc(ts[1])}`, { src: "shapeshifter" });
           p.stage = "decide"; p.targets = ts; p.info = { [ts[0]]: this.seats[ts[0]].house, [ts[1]]: this.seats[ts[1]].house };
-          this._log(`${who} 的${this.cn({key:"shapeshifter"})}查看了 ${ts[0]}号 与 ${ts[1]}号 的流派牌,正在决定是否对调`);
+          this._pub(`${who} 的${this.cn({key:"shapeshifter"})}查看了 ${ts[0]}号 与 ${ts[1]}号 的流派牌,正在决定是否对调`, { kind: "look", icon: "🎭", actor: n, targets: ts });
           return { ok: true };
         }
         const [a, b] = p.targets;
         if (msg.swap) {
           [this.seats[a].house, this.seats[b].house] = [this.seats[b].house, this.seats[a].house];
           this.seats[a].cantLook = true; this.seats[b].cantLook = true;
-          this._note(n, `变形者:你把 ${a}号 与 ${b}号 的流派牌对调了`);
-        } else this._note(n, `变形者:你没有对调 ${a}号 与 ${b}号 的流派牌`);
-        this._log(`${who} 的${this.cn({key:"shapeshifter"})}结算完毕(是否对调只有他知道)`);
+          this._note(n, `${this.cn({key:"shapeshifter"})}:你把 ${a}号 与 ${b}号 的流派牌对调了`, { src: "shapeshifter" });
+        } else this._note(n, `${this.cn({key:"shapeshifter"})}:你没有对调 ${a}号 与 ${b}号 的流派牌`, { src: "shapeshifter" });
+        this._pub(`${who} 的${this.cn({key:"shapeshifter"})}结算完毕(${a}号 与 ${b}号 是否被对调只有他知道)`, { kind: "swap", icon: "🎭", actor: n, targets: [a, b] });
         return this._finishCard(), { ok: true };
       }
       case "gravedigger": {
         if (p.stage === "main") {
-          if (!this.discard.length) { this._log(`${who} 的${this.cn({key:"gravedigger"})}:弃牌堆是空的,无效果`); return this._finishCard(), { ok: true }; }
+          if (!this.discard.length) { this._pub(`${who} 的${this.cn({key:"gravedigger"})}:弃牌堆是空的,无效果`, { kind: "info", icon: "⛏", actor: n }); return this._finishCard(), { ok: true }; }
           const offer = this.discard.splice(0, Math.min(2, this.discard.length));
           p.stage = "decide"; p.offer = offer;
-          this._log(`${who} 的${this.cn({key:"gravedigger"})}翻看了弃牌堆的 ${offer.length} 张牌,正在挑选`);
+          this._pub(`${who} 的${this.cn({key:"gravedigger"})}翻看了弃牌堆的 ${offer.length} 张牌,正在挑选`, { kind: "info", icon: "⛏", actor: n });
           return { ok: true };
         }
         const c = p.offer.find((x) => x.id === msg.pick); if (!c) return { error: "BAD_PICK" };
@@ -298,23 +368,23 @@ export class NinjaCore extends RoomBase {
         if (msg.play === "now" && canNow) {
           s.played.push(c);
           this.queue.splice(this.cur + 1, 0, { card: c, owner: n, done: false, void: false });
-          this._log(`${who} 的${this.cn({key:"gravedigger"})}挖出「${this.cn(c)}」并立刻打出`);
+          this._pub(`${who} 的${this.cn({key:"gravedigger"})}挖出「${this.cn(c)}」并立刻打出`, { kind: "info", icon: "⛏", actor: n });
         } else {
           s.hand.push(c); s.faceUp.push(c.id);
-          this._log(`${who} 的${this.cn({key:"gravedigger"})}挖出「${this.cn(c)}」,面朝上留在面前`);
+          this._pub(`${who} 的${this.cn({key:"gravedigger"})}挖出「${this.cn(c)}」,面朝上留在面前`, { kind: "info", icon: "⛏", actor: n });
         }
         return this._finishCard(), { ok: true };
       }
       case "troublemaker": {
         if (p.stage === "main") {
           const t = Number(msg.target); if (!other(t)) return { error: "BAD_TARGET" };
-          this._note(n, `捣乱者:${this._hdesc(t)}`);
+          this._note(n, `${this.cn({key:"troublemaker"})}:${this._hdesc(t)}`, { src: "troublemaker", seat: t, house: this.seats[t].house });
           p.stage = "decide"; p.target = t;
-          this._log(`${who} 的${this.cn({key:"troublemaker"})}查看了 ${t}号 的流派牌,正在决定是否公开`);
+          this._pub(`${who} 的${this.cn({key:"troublemaker"})}查看了 ${t}号 的流派牌,正在决定是否公开`, { kind: "look", icon: "📣", actor: n, targets: [t] });
           return { ok: true };
         }
-        if (msg.reveal) { this.seats[p.target].revealed = true; this._log(`${who} 的${this.cn({key:"troublemaker"})}公开:${this._hdesc(p.target)}`); }
-        else this._log(`${who} 的${this.cn({key:"troublemaker"})}没有公开 ${p.target}号 的流派牌`);
+        if (msg.reveal) { this.seats[p.target].revealed = true; this._pub(`${who} 的${this.cn({key:"troublemaker"})}公开:${this._hdesc(p.target)}`, { kind: "reveal", icon: "📣", actor: n, targets: [p.target] }); }
+        else this._pub(`${who} 的${this.cn({key:"troublemaker"})}没有公开 ${p.target}号 的流派牌`, { kind: "info", icon: "📣", actor: n, targets: [p.target] });
         return this._finishCard(), { ok: true };
       }
       case "merchant": {
@@ -323,10 +393,11 @@ export class NinjaCore extends RoomBase {
           if (msg.look !== "honor" && msg.look !== "house") return { error: "BAD_LOOK" };
           const ts = this.seats[t];
           p.stage = "decide"; p.target = t; p.look = msg.look; p.seen = null;
-          if (msg.look === "house") this._note(n, `通灵商人:${this._hdesc(t)}`);
-          else if (ts.tokens.length) { const tk = ts.tokens[Math.floor(this.rng() * ts.tokens.length)]; p.seen = tk.id; this._note(n, `通灵商人:${t}号 的一枚荣誉标记(${tk.id})面值是 ${tk.v}`); }
-          else this._note(n, `通灵商人:${t}号 没有荣誉标记`);
-          this._log(`${who} 的${this.cn({key:"merchant"})}查看了 ${t}号 的${msg.look === "house" ? "流派牌" : "一枚荣誉标记"},正在决定是否交换`);
+          const mN = this.cn({key:"merchant"});
+          if (msg.look === "house") this._note(n, `${mN}:${this._hdesc(t)}`, { src: "merchant", seat: t, house: ts.house });
+          else if (ts.tokens.length) { const tk = ts.tokens[Math.floor(this.rng() * ts.tokens.length)]; p.seen = tk.id; this._note(n, `${mN}:${t}号 的一枚荣誉标记面值是 ${tk.v}`, { src: "merchant", seat: t, token: tk.v }); }
+          else this._note(n, `${mN}:${t}号 没有荣誉标记`, { src: "merchant", seat: t });
+          this._pub(`${who} 的${mN}查看了 ${t}号 的${msg.look === "house" ? "流派牌" : "一枚荣誉标记"},正在决定是否交换`, { kind: "look", icon: "💰", actor: n, targets: [t] });
           return { ok: true };
         }
         const t = p.target, ts = this.seats[t];
@@ -335,10 +406,11 @@ export class NinjaCore extends RoomBase {
           if (!g || !k) return { error: "BAD_SWAP" };
           s.tokens = s.tokens.filter((x) => x !== g); ts.tokens = ts.tokens.filter((x) => x !== k);
           s.tokens.push(k); ts.tokens.push(g);
-          this._note(n, `通灵商人:你用面值 ${g.v} 的标记换来了 ${t}号 面值 ${k.v} 的标记`);
-          this._note(t, `通灵商人:${n}号 用一枚标记换走了你的一枚(你拿到的面值是 ${g.v},被换走的是 ${k.v})`);
-          this._log(`${who} 的${this.cn({key:"merchant"})}与 ${t}号 交换了一枚荣誉标记`);
-        } else this._log(`${who} 的${this.cn({key:"merchant"})}没有与 ${t}号 交换标记`);
+          const mN = this.cn({key:"merchant"});
+          this._note(n, `${mN}:你用面值 ${g.v} 的标记换来了 ${t}号 面值 ${k.v} 的标记`, { src: "merchant", seat: t });
+          this._note(t, `${mN}:${n}号 用一枚标记换走了你的一枚(你拿到的面值是 ${g.v},被换走的是 ${k.v})`, { pop: true, src: "merchant", seat: n });
+          this._pub(`${who} 的${mN}与 ${t}号 交换了一枚荣誉标记`, { kind: "token", icon: "💰", actor: n, targets: [t] });
+        } else this._pub(`${who} 的${this.cn({key:"merchant"})}没有与 ${t}号 交换标记`, { kind: "info", icon: "💰", actor: n, targets: [t] });
         return this._finishCard(), { ok: true };
       }
       case "thief": {
@@ -349,36 +421,37 @@ export class NinjaCore extends RoomBase {
           if (!other(t) || ts.tokens.length <= s.tokens.length) return { error: "BAD_TARGET" };
           const k = ts.tokens.splice(Math.floor(this.rng() * ts.tokens.length), 1)[0];
           s.tokens.push(k);
-          this._note(n, `盗贼:从 ${t}号 拿走的标记面值是 ${k.v}`);
-          this._note(t, `盗贼:${n}号 拿走了你一枚面值 ${k.v} 的标记`);
+          const tN = this.cn({key:"thief"});
+          this._note(n, `${tN}:从 ${t}号 拿走的标记面值是 ${k.v}`, { pop: true, src: "thief", seat: t, token: k.v });
+          this._note(t, `${tN}:${n}号 拿走了你一枚面值 ${k.v} 的标记`, { pop: true, src: "thief", seat: n, token: k.v });
           txt += `,从 ${t}号 拿走一枚荣誉标记`;
         }
-        this._log(txt);
+        this._pub(txt, { kind: msg.target != null ? "token" : "reveal", icon: "🦝", actor: n, targets: msg.target != null ? [Number(msg.target)] : [] });
         return this._finishCard(), { ok: true };
       }
       case "judge": {
         const t = Number(msg.target); if (!otherAlive(t)) return { error: "BAD_TARGET" };
         s.revealed = true;
-        this._log(`${who} 的${this.cn({key:"judge"})}亮出流派牌「${this.hn(s.house)}」,处决 ${t}号(${this.cn({key:"mirror"})}/${this.cn({key:"martyr"})}无效)`);
+        this._pub(`${who} 的${this.cn({key:"judge"})}亮出流派牌「${this.hn(s.house)}」,处决 ${t}号(${this.cn({key:"mirror"})}/${this.cn({key:"martyr"})}无效)`, { kind: "kill", icon: "⚖️", actor: n, targets: [t] });
         this._kill(t);
         return this._finishCard(), { ok: true };
       }
       case "blind": {
         const t = Number(msg.target); if (!otherAlive(t)) return { error: "BAD_TARGET" };
-        this._log(`${who} 的${this.cn({key:"blind"})}选择杀死 ${t}号`);
+        this._pub(`${who} 的${this.cn({key:"blind"})}选择杀死 ${t}号`, { kind: "kill", icon: "🗡️", actor: n, targets: [t] });
         return this._attemptKill(n, t, card), { ok: true };
       }
       case "shinobi": {
         if (p.stage === "main") {
           const t = Number(msg.target); if (!otherAlive(t)) return { error: "BAD_TARGET" };
-          this._note(n, `上忍:${this._hdesc(t)}`);
+          this._note(n, `${this.cn({key:"shinobi"})}:${this._hdesc(t)}`, { src: "shinobi", seat: t, house: this.seats[t].house });
           p.stage = "decide"; p.target = t;
-          this._log(`${who} 的${this.cn({key:"shinobi"})}查看了 ${t}号 的流派牌,正在决定是否出手`);
+          this._pub(`${who} 的${this.cn({key:"shinobi"})}查看了 ${t}号 的流派牌,正在决定是否出手`, { kind: "look", icon: "🌙", actor: n, targets: [t] });
           return { ok: true };
         }
         const t = p.target;
-        if (!msg.kill) { this._log(`${who} 的${this.cn({key:"shinobi"})}放过了 ${t}号`); return this._finishCard(), { ok: true }; }
-        this._log(`${who} 的${this.cn({key:"shinobi"})}选择杀死 ${t}号`);
+        if (!msg.kill) { this._pub(`${who} 的${this.cn({key:"shinobi"})}放过了 ${t}号`, { kind: "info", icon: "🌙", actor: n, targets: [t] }); return this._finishCard(), { ok: true }; }
+        this._pub(`${who} 的${this.cn({key:"shinobi"})}选择杀死 ${t}号`, { kind: "kill", icon: "🌙", actor: n, targets: [t] });
         return this._attemptKill(n, t, card), { ok: true };
       }
       default: return { error: "BAD_CARD" };
@@ -402,13 +475,13 @@ export class NinjaCore extends RoomBase {
       if (!p.options.includes(msg.cardId)) return { error: "BAD_CARDS" };
       const c = this._findCard(s, msg.cardId);
       s.hand = s.hand.filter((x) => x.id !== c.id); s.played.push(c);
-      if (c.key === "mirror") { this._log(`${n}号 翻开${this.cn({key:"mirror"})}:反杀 ${p.killer}号!`); this._kill(p.killer); }
-      else { this._log(`${n}号 翻开${this.cn({key:"martyr"})}:死去,但获得一枚荣誉标记`); this._kill(n); this._award(n, "殉道者"); }
+      if (c.key === "mirror") { this._pub(`${n}号 翻开${this.cn({key:"mirror"})}:反杀 ${p.killer}号!`, { kind: "react", icon: "🪞", actor: n, targets: [p.killer] }); this._kill(p.killer); }
+      else { this._pub(`${n}号 翻开${this.cn({key:"martyr"})}:死去,但获得一枚荣誉标记`, { kind: "react", icon: "🕯", actor: n }); this._kill(n); this._award(n, "殉道者"); }
     } else this._kill(n);
     this._finishCard();
     return { ok: true };
   }
-  _kill(n) { const s = this.seats[n]; if (s.dead) return; s.dead = true; this._log(`💀 ${n}号 死亡(流派牌不公开)`); }
+  _kill(n) { const s = this.seats[n]; if (s.dead) return; s.dead = true; s.ready = true; this._pub(`${n}号 死亡(流派牌不公开)`, { kind: "death", icon: "💀", targets: [n] }); }
 
   // ───────── 揭示 / 计分 ─────────
   _reveal() {
@@ -442,7 +515,7 @@ export class NinjaCore extends RoomBase {
     this.roundResult = { round: this.round, winner, reason, mastermind: mm, crane: cr, lotus: lo, survivors, houses, dead, awarded, tokenCount: Object.fromEntries(seats.map((n) => [n, this.seats[n].tokens.length])) };
     this.history.push(clone(this.roundResult));
     const why = reason === "mastermind" ? `${mm}号 亮出${this.cn({ key: "mastermind" })}` : reason === "rank" ? `存活者 ${this.famCn("crane")} [${cr.join(",")}] vs ${this.famCn("lotus")} [${lo.join(",")}]` : reason === "tie" ? "存活者等级完全相同,没有流派获胜" : "两派都没有存活者";
-    this._log(`揭示:${winner ? `${this.famCn(winner)}获胜` : "没有流派获胜"}(${why});${awarded.length ? awarded.map((a) => `${a.seat}号`).join("/") + " 各摸 1 枚荣誉标记" : "无人得分"}`);
+    this._pub(`揭示:${winner ? `${this.famCn(winner)}获胜` : "没有流派获胜"}(${why});${awarded.length ? awarded.map((a) => `${a.seat}号`).join("/") + " 各摸 1 枚荣誉标记" : "无人得分"}`, { kind: "round", icon: "🏯" });
     // 胜利检查(轮末)
     const need = this.config.points;
     const champs = seats.filter((n) => this.points(n) >= need);
@@ -450,10 +523,10 @@ export class NinjaCore extends RoomBase {
       const top = Math.max(...champs.map((n) => this.points(n)));
       const best = champs.filter((n) => this.points(n) === top);
       this.result = { winners: best, need, points: Object.fromEntries(seats.map((n) => [n, this.points(n)])), tokens: Object.fromEntries(seats.map((n) => [n, this.seats[n].tokens.map((t) => t.v)])) };
-      this._log(`🏆 ${best.join("/")}号 达到 ${need} 分(${top} 分),获胜!`);
+      this._pub(`🏆 ${best.join("/")}号 达到 ${need} 分(${top} 分),获胜!`, { kind: "round", icon: "🏆", targets: best });
       this.phase = "over";
     } else this.phase = "roundEnd";
-    this.sub = null; this.pending = null;
+    this.sub = null; this.pending = null; this.talkStartedAt = null;
   }
 
   // ───────── 视图 ─────────
@@ -461,11 +534,12 @@ export class NinjaCore extends RoomBase {
     const mine = holds.has(s.seatNo), ended = this.phase === "roundEnd" || this.phase === "over";
     const v = { seatNo: s.seatNo, holderDevices: s.holderDevices, dead: s.dead, revealed: s.revealed, handCount: s.hand.length + s.kept.length,
       faceUp: s.hand.filter((c) => s.faceUp.includes(c.id)), played: s.played, tokenCount: s.tokens.length,
-      picked: this.phase === "draft" ? !!s.picked : undefined, declared: this.phase === "night" && this.sub === "declare" ? s.declared !== null : undefined };
+      picked: this.phase === "draft" ? !!s.picked : undefined, declared: this.phase === "night" && this.sub === "declare" ? s.declared !== null : undefined,
+      ready: this.phase === "night" && this.sub === "talk" ? !!s.ready : undefined, say: s.say };
     if (s.house && (s.revealed || ended || (mine && !s.cantLook))) v.house = s.house;
     if (mine) {
       v.hand = s.hand.map((c) => ({ ...c, burnt: s.burnt.includes(c.id), faceUp: s.faceUp.includes(c.id) }));
-      v.kept = s.kept; v.pickedId = s.picked; v.cantLook = s.cantLook; v.notes = s.notes; v.tokens = s.tokens; v.points = this.points(s.seatNo);
+      v.kept = s.kept; v.pickedId = s.picked; v.cantLook = s.cantLook; v.notes = s.notes; v.msgs = s.msgs; v.tokens = s.tokens; v.points = this.points(s.seatNo);
       if (this.phase === "night" && this.sub === "declare") v.declaredIds = s.declared;
     }
     return clone(v);
@@ -485,16 +559,17 @@ export class NinjaCore extends RoomBase {
     }
     return clone({ phase: this.phase, sub: this.sub, round: this.round, step: this.step, phaseKey: this.phaseKey(), config: this.config, check: this.check(),
       discardCount: this.discard.length, asideCount: this.aside.length, poolCount: this.tokenPool.length,
-      queue: this.queue, cur: this.cur, pending, pendingMine, roundResult: this.roundResult, history: this.history, result: this.result, log: this.log });
+      queue: this.queue, cur: this.cur, pending, pendingMine, roundResult: this.roundResult, history: this.history, result: this.result, log: this.log,
+      feed: this.feed.filter((f) => f.round === this.round).slice(-150), serverNow: this.now(), talkStartedAt: this.talkStartedAt });
   }
   _serializeExtra() {
     return { config: this.config, phase: this.phase, sub: this.sub, round: this.round, step: this.step, aside: this.aside, discard: this.discard, tokenPool: this.tokenPool,
-      queue: this.queue, cur: this.cur, pending: this.pending, roundResult: this.roundResult, history: this.history, result: this.result, log: this.log };
+      queue: this.queue, cur: this.cur, pending: this.pending, roundResult: this.roundResult, history: this.history, result: this.result, log: this.log, feed: this.feed, seq: this.seq, talkStartedAt: this.talkStartedAt };
   }
   _hydrateExtra(d) {
     this.config = { ...defaultConfig(), ...(d.config || {}) };
     if (d.config && d.config.tokens) this.config.tokens = { ...DEFAULT_TOKENS, ...d.config.tokens };
-    for (const k of ["phase", "sub", "round", "step", "aside", "discard", "tokenPool", "queue", "cur", "pending", "roundResult", "history", "result", "log"]) if (d[k] !== undefined) this[k] = d[k];
+    for (const k of ["phase", "sub", "round", "step", "aside", "discard", "tokenPool", "queue", "cur", "pending", "roundResult", "history", "result", "log", "feed", "seq", "talkStartedAt"]) if (d[k] !== undefined) this[k] = d[k];
     for (const s of Object.values(this.seats)) for (const [k, v] of Object.entries(this._newSeat(s.seatNo))) if (s[k] === undefined) s[k] = v;
   }
 }
