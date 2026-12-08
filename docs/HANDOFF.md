@@ -2,6 +2,8 @@
 
 > 给新对话接续用。新会话可直接让我 **读 `docs/room-protocol.md` + 本文件 + `prototype/`**,并跑 `node prototype/sgs/room-sim.mjs`(应 **873 passed**)+ `node prototype/sgs/deck-test.mjs`(应 26 passed)+ `node prototype/fengsheng/fs-sim.mjs`(应 72 passed)+ `node prototype/qmxy/qmxy-sim.mjs`(应 100 passed)+ `node prototype/onuw/onuw-sim.mjs`(应 131 passed)+`node prototype/avalon/avalon-sim.mjs`(应 136 passed)+`node prototype/loveletter/ll-sim.mjs`(应 79 passed)+`node prototype/ninja/ninja-sim.mjs`(应 **108 passed**)+`node prototype/common/feedback-test.mjs`(应 18 passed)确认基线,即可继续。
 
+> ⚠ **开发分工(用户 2026-12-08 定,省 Fable 额度)**:主 agent 只出 plan + review + 给 deploy 命令,实现一律交给 `Agent` 工具 `model: "opus"` 的子 agent。细则见仓库根目录 `CLAUDE.md`。
+
 ## 💬 玩家反馈收集(2026-12-05,所有房间共用,待 deploy)
 
 - **入口**:公共客户端 `prototype/common/client/room-client.js` 自动在每个加载它的页面右下角挂「💬」悬浮按钮(七个房间页 + /hub + /feedback;`window.ROOM_FEEDBACK_FAB=false` 可关),`gamesNav()` 页脚链接里也有「💬 反馈」;`RoomClient.feedback()` 手动打开。弹层自带样式(`#rcfb-*`,不依赖各页 CSS,z-index 低于各页 `.mask` 的悬浮按钮 70 / 弹层 10001),选游戏 + 文字(≤1000 字,草稿存 localStorage `rcfb_draft`)。
