@@ -864,8 +864,11 @@ function surrenderCamp(player) {
 			return ["zhu", "zheng", "ni"].includes(id) ? id : null;
 		case "dazhong":
 			if (id === "zhu") {
-				// 昏君跟谁走看奸臣阵亡时分的线;还没分线时自成一方
-				return _status.dazhongLine === "fanran" ? "zhong" : _status.dazhongLine === "hunyong" ? "jianchen" : "zhu";
+				// 昏君跟谁走看奸臣阵亡时分的线。还没分线时:场上还有义军就自成一方;
+				// 义军已全部阵亡则和奸臣同胜同负(昏君胜 = 忠臣义军全灭 = 奸臣胜;昏君死 = 义军胜,两人一起输),算奸臣方(2026-12-14)
+				if (_status.dazhongLine === "fanran") return "zhong";
+				if (_status.dazhongLine === "hunyong") return "jianchen";
+				return game.hasPlayer(current => current.identity === "yijun") ? "zhu" : "jianchen";
 			}
 			return ["zhong", "jianchen", "yijun"].includes(id) ? id : null;
 		case "purple":
@@ -881,6 +884,10 @@ function surrenderCamp(player) {
 function surrenderCampName(camp) {
 	const key = String(camp).split(":")[0];
 	if (_status.mode === "dazhong" && key === "zhu") return "昏君";
+	// 昏君并进了奸臣方 / 忠臣方(未分线义军全灭,或已分线)时在名字里带上,结算记录读起来知道昏君跟着一起胜负
+	if (_status.mode === "dazhong" && (key === "jianchen" || key === "zhong") && game.zhu && game.zhu.isIn() && surrenderCamp(game.zhu) === key) {
+		return SURRENDER_CAMP_NAME[key] + "（含昏君）";
+	}
 	if (_status.mode === "baonue" && key === "zhu") return "暴君";
 	if (_status.mode === "shixin") return { zhu: "教主方", fan: "官兵方", nei: "内奸" }[key] || SURRENDER_CAMP_NAME[key] || key;
 	return SURRENDER_CAMP_NAME[key] || key;

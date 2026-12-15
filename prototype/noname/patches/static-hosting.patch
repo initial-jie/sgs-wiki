@@ -539,7 +539,7 @@ index aba16d258..4db094de8 100644
  		const bool = player.storage[skill];
  		if (bool) {
 diff --git a/apps/core/character/onlyOL/skill.js b/apps/core/character/onlyOL/skill.js
-index 661a36df6..a78235776 100644
+index 661a36df6..3a38571f3 100644
 --- a/apps/core/character/onlyOL/skill.js
 +++ b/apps/core/character/onlyOL/skill.js
 @@ -18,25 +18,45 @@ const skills = {
@@ -703,7 +703,65 @@ index 661a36df6..a78235776 100644
  			const num = player.countEmptySlot(1);
  			if (!list.length || !num) {
  				return;
-@@ -8728,6 +8750,20 @@ const skills = {
+@@ -3664,10 +3686,37 @@ const skills = {
+ 				.forResult();
+ 			if (result.links?.length) {
+ 				const type = result.links[0][2].slice(8);
+-				game.log(target, "选择了", `#g${get.translation(type)}`);
+-				target.popup(get.translation(type));
++				// 【私用补丁】胆持选的类型保密(sgs-wiki 2026-12-14,用户:「这个应该是秘密信息,不应该提前被其他人知道吧」):
++				// 原版这里 game.log「X 选择了 基本」+ popup 类型,主机会广播给所有客户端。改成:公开日志只写「选择了一个类型」;
++				// 选择者本人(单机 / 房主是 game.me 时本机执行,联机客人用 target.send 单发)看到私密日志 + 头像气泡 + 座位上的提示条;
++				// 伤害来源用出下一张牌、比较类型时再在日志里公开选的类型和是否相同。程昱本人也不知道(原文没写他知道)。
+ 				const { source } = trigger;
+-				if (source?.isIn()) {
++				const active = !!source?.isIn();
++				game.log(target, "为", "【胆持】", "选择了一个类型");
++				// 发到客户端执行的函数只能用参数和 lib/game/ui/get/_status,不能引用本模块里的东西
++				const showMine = (target, type, active) => {
++					const broadcast = game.broadcast;
++					// 房主 / 单机本机执行时 game.log / popup / addTip 都会顺手广播,临时关掉;客人端本来就不广播
++					if (!game.online) {
++						game.broadcast = () => {};
++					}
++					try {
++						const name = get.translation(type) + "牌";
++						game.log("你为", "【胆持】", "选择了", `#y${name}`, "（只有你能看到）");
++						target.popup(name);
++						if (active) {
++							target.addTip("olsbdanchi_choice", `胆持 ${name}`, false, {}, true);
++						}
++					} finally {
++						game.broadcast = broadcast;
++					}
++				};
++				if (target === game.me) {
++					showMine(target, type, active);
++				} else if (target.isOnline2()) {
++					target.send(showMine, target, type, active);
++				}
++				if (active) {
+ 					const last = source.getHistory("useCard").length;
+ 					player
+ 						.when({
+@@ -3680,10 +3729,16 @@ const skills = {
+ 							return evt.player == source && evt.player.getHistory("useCard").indexOf(evt) == last;
+ 						})
+ 						.step(async (event, trigger, player) => {
++							// 【私用补丁】收掉选择者座位上的私密提示条
++							target.removeTip("olsbdanchi_choice");
+ 							if (trigger.name == "phase") {
++								// 伤害来源本回合没再用牌:选的类型不公开
+ 								return;
+ 							}
+ 							const typex = get.type2(trigger.card);
++							// 【私用补丁】比较类型时才公开选的是什么
++							game.log(target, "为", "【胆持】", "选择的类型是", `#y${get.translation(type)}牌`, "，", source, "使用的", trigger.card, "是", `#y${get.translation(typex)}牌`, typex == type ? "，类型相同" : "，类型不同");
++							target.popup(get.translation(type) + "牌");
+ 							await player.chooseUseTarget({ card: get.autoViewAs({ name: "wuzhong", isCard: true }), forced: true });
+ 							if (typex != type) {
+ 								await player.chooseUseTarget({ card: get.autoViewAs({ name: "sha", isCard: true }), addCount: false });
+@@ -8728,6 +8783,20 @@ const skills = {
  		check: () => true,
  		async content(event, trigger, player) {
  			player.addSkill("olrumo");
@@ -724,7 +782,7 @@ index 661a36df6..a78235776 100644
  			const skills = player.storage.olguifu_record?.skill;
  			if (skills?.length) {
  				await player.addSkills(skills);
-@@ -8740,7 +8776,9 @@ const skills = {
+@@ -8740,7 +8809,9 @@ const skills = {
  	},
  	olzhouxi: {
  		audio: 2,
@@ -735,7 +793,7 @@ index 661a36df6..a78235776 100644
  		initList() {
  			//先用许劭评鉴那个函数初始化一下角色列表
  			if (!_status.characterlist) {
-@@ -8787,10 +8825,10 @@ const skills = {
+@@ -8787,10 +8858,10 @@ const skills = {
  		forced: true,
  		locked: false,
  		async content(event, trigger, player) {
@@ -750,7 +808,7 @@ index 661a36df6..a78235776 100644
  			/*const skills = get
  				.info(event.name)
  				.damageSkills
-@@ -8860,13 +8898,16 @@ const skills = {
+@@ -8860,13 +8931,16 @@ const skills = {
  	//OL界马岱
  	olqianxi: {
  		audio: 2,
@@ -774,7 +832,7 @@ index 661a36df6..a78235776 100644
  				.set("ai", card => {
  					const player = get.player();
  					let value = 0;
-@@ -8877,9 +8918,10 @@ const skills = {
+@@ -8877,9 +8951,10 @@ const skills = {
  					return value;
  				})
  				.forResult();
@@ -788,7 +846,7 @@ index 661a36df6..a78235776 100644
  				color = get.color(card, player);
  			await player.showCards(card, `${get.translation(player)}发动了〖${get.translation(event.name)}〗`);
  			player.addTempSkill(event.name + "_damage");
-@@ -9282,16 +9324,17 @@ const skills = {
+@@ -9282,16 +9357,17 @@ const skills = {
  				charlotte: true,
  				audio: "jsrgshenchong",
  				trigger: { player: "die" },
@@ -809,7 +867,7 @@ index 661a36df6..a78235776 100644
  						await game.delayx();
  					}
  					const targets = player
-@@ -13393,7 +13436,8 @@ const skills = {
+@@ -13393,7 +13469,8 @@ const skills = {
  				return false;
  			}
  			const num = Math.abs(ui.selected.targets[0].countCards("e") - target.countCards("e"));
@@ -819,7 +877,7 @@ index 661a36df6..a78235776 100644
  		},
  		multitarget: true,
  		multiline: true,
-@@ -13401,8 +13445,9 @@ const skills = {
+@@ -13401,8 +13478,9 @@ const skills = {
  			//ol结算先弃牌再交换
  			const { targets } = event;
  			const num = Math.abs(targets[0].countCards("e") - targets[1].countCards("e"));
@@ -831,7 +889,7 @@ index 661a36df6..a78235776 100644
  			}
  			await targets[0].swapEquip(targets[1]);
  			await game.delayx();
-@@ -15930,6 +15975,247 @@ const skills = {
+@@ -15930,6 +16008,247 @@ const skills = {
  			},
  		},
  	},

@@ -58,7 +58,7 @@
       "runtimeExecutable": "/opt/homebrew/bin/pnpm",
       "runtimeArgs": [
         "--dir",
-        "/private/tmp/claude-501/-Users-bytedance-sgs-wiki/4c648c35-95c0-4f63-9c27-b69809a8435f/scratchpad/noname/apps/core",
+        "/private/tmp/claude-501/s/394869625426/scratchpad/noname/apps/core",
         "dev"
       ],
       "port": 8081
@@ -68,7 +68,7 @@
       "runtimeExecutable": "/opt/homebrew/bin/pnpm",
       "runtimeArgs": [
         "--dir",
-        "/private/tmp/claude-501/-Users-bytedance-sgs-wiki/4c648c35-95c0-4f63-9c27-b69809a8435f/scratchpad/noname",
+        "/private/tmp/claude-501/s/394869625426/scratchpad/noname",
         "-F",
         "@noname/fs",
         "dev",
@@ -83,7 +83,7 @@
       "runtimeArgs": [
         "prototype/noname/static-nocache.py",
         "8096",
-        "/private/tmp/claude-501/-Users-bytedance-sgs-wiki/4c648c35-95c0-4f63-9c27-b69809a8435f/scratchpad/noname/dist"
+        "/private/tmp/claude-501/s/394869625426/scratchpad/noname/dist"
       ],
       "port": 8096
     },
