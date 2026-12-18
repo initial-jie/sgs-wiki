@@ -1,6 +1,6 @@
 # SGS-Wiki 线下房间 · 交接文档
 
-> 给新对话接续用。新会话可直接让我 **读 `docs/room-protocol.md` + 本文件 + `prototype/`**,并跑 `node prototype/sgs/room-sim.mjs`(应 **873 passed**)+ `node prototype/sgs/deck-test.mjs`(应 26 passed)+ `node prototype/fengsheng/fs-sim.mjs`(应 72 passed)+ `node prototype/qmxy/qmxy-sim.mjs`(应 100 passed)+ `node prototype/onuw/onuw-sim.mjs`(应 131 passed)+`node prototype/avalon/avalon-sim.mjs`(应 136 passed)+`node prototype/loveletter/ll-sim.mjs`(应 79 passed)+`node prototype/ninja/ninja-sim.mjs`(应 **108 passed**)+`node prototype/common/feedback-test.mjs`(应 18 passed)确认基线,即可继续。
+> 给新对话接续用。新会话可直接让我 **读 `docs/room-protocol.md` + 本文件 + `prototype/`**,并跑 `node prototype/sgs/room-sim.mjs`(应 **908 passed**)+ `node prototype/sgs/deck-test.mjs`(应 26 passed)+ `node prototype/fengsheng/fs-sim.mjs`(应 75 passed)+ `node prototype/qmxy/qmxy-sim.mjs`(应 100 passed)+ `node prototype/onuw/onuw-sim.mjs`(应 131 passed)+`node prototype/avalon/avalon-sim.mjs`(应 136 passed)+`node prototype/loveletter/ll-sim.mjs`(应 79 passed)+`node prototype/ninja/ninja-sim.mjs`(应 **108 passed**)+`node prototype/common/feedback-test.mjs`(应 18 passed)+`node prototype/common/room-base-test.mjs`(应 24 passed)确认基线,即可继续。
 
 > ⚠ **开发分工(用户 2026-12-08 定,省 Fable 额度)**:主 agent 只出 plan + review + 给 deploy 命令,实现一律交给 `Agent` 工具 `model: "opus"` 的子 agent。细则见仓库根目录 `CLAUDE.md`。
 
@@ -13,6 +13,14 @@
 - **我(Claude)接续时取反馈**:`curl -s 'https://sgs-room.dujie1995.workers.dev/api/feedback?status=new&limit=200'`(有密钥加 `&key=`),改完后用 PATCH 标 done + note。
 - 断言 `node prototype/common/feedback-test.mjs` **18**(假 storage;node 下用 loader 钩子把 `.html` import 变空串)。
 - 没做:无名杀线上牌桌(独立 Pages 应用,不加载 room-client.js)、wiki 静态站、截图附件、提交后通知(飞书/邮件)。
+
+## 🏷️ 玩家名字(deviceId)长度统一 12 字(2026-12-18,七个房间共用,待 deploy)
+
+- 起因:阿瓦隆 12-12 反馈「这个id没有长度限制」——加入表单有 `maxlength=12`、改名服务端截 12,但首次连接 `hello{deviceId}` 服务端不校验、`setDeviceId/promptRename` 不截,手机拼音输入能绕过 maxlength。
+- **服务端** `common/room-base.mjs`:`normalizeName(s)`(`NAME_MAX`=12;String → 去控制字符 → trim → `Array.from` 按码点截 12 → 再 trim;emoji 不截半,确定性)。`renameDevice` 改用它(仍拒 `EMPTY_NAME`/`NAME_TAKEN`),改键抽成 `_moveDevice`。新增 `helloDevice(raw)` → `{id,changed}`:空名字兜底「玩家xxxx」(不与房内重名);**旧存档里的超长 key**(规范化之前写进 devices 的)在截短名没人用时原子迁到截短名(座位不丢;客户端发长名或已截短的名都能迁,后者要求唯一匹配),截短名已被别的设备占则保留旧长 key(不顶替别人)。`room-do.mjs` 的 hello 走它,`changed` 时回 `renamed{newId,reason:"normalized"}`(先于 roomState)。七个 DO 都继承 `RoomDOBase`,三国杀 `RoomDO.onMessage` 只是包一层 `super.onMessage`,全部生效。
+- **客户端** `room-client.js`:同口径 `normName`(导出 `RoomClient.normName/NAME_MAX`),`setDeviceId`(空则随机)/ `promptRename` / 加入表单都截 12;表单提示写明「最多 12 个字」;收到 `reason:"normalized"` 的 renamed 弹「名字最多 12 个字,已改为「…」」。启动时**不**本地截短存着的旧长名(要让服务端先把旧 key 迁过去)。
+- 显示层:复现(手机 375 宽、8 个 23 字名字)各房间都没有横向溢出,圆桌座位牌 / pchip / 投票记录本来就省略;只是准备页座位行、顶栏、阿瓦隆结算表名字列折成 2~3 行(结算表把角色列挤成两行)。阿瓦隆加 `.nmx` 省略号:顶栏名字(8.5em)、准备页座位行、结算表名字列(6.5em);`shortName` 改按码点。其他房间 12 字最多折两行,没改。
+- 断言 `node prototype/common/room-base-test.mjs` **24**(截断/trim/控制字符/emoji/确定性/改名拒重名/hello 兜底/旧长 key 迁移三种/假 DO 回执顺序)。
 
 ## 🥷 第七个游戏:忍者之夜(2026-11-21,`prototype/ninja/`,待 deploy)
 

@@ -10,6 +10,13 @@
 
 export const clone = (x) => JSON.parse(JSON.stringify(x));
 
+// 设备名(=deviceId=显示名)规范化:转字符串、去控制字符、trim、按码点最多 NAME_MAX 个字(emoji 不截半)。
+// 必须确定性:同一个长名字每次截出同一结果,否则老设备重连会对不上座位。hello / renameDevice 共用。
+export const NAME_MAX = 12;
+export function normalizeName(s) {
+  return Array.from(String(s ?? "").replace(/[\u0000-\u001f\u007f]/g, "").trim()).slice(0, NAME_MAX).join("").trim();
+}
+
 export class RoomBase {
   static MIN_SEATS = 2;
   static MAX_SEATS = 10;
@@ -64,15 +71,46 @@ export class RoomBase {
   }
   // 房内改名:deviceId 同时是身份 key(devices/holderDevices)与显示名,故原子改键——搬 holds + 更新座位持有者标记,座位归属不丢
   renameDevice(oldId, newId) {
-    newId = (newId ?? "").toString().trim().slice(0, 12); // 同入口 maxlength 12
+    newId = normalizeName(newId); // 同入口 maxlength 12
     if (!newId) return { error: "EMPTY_NAME" };
     if (newId === oldId) return { ok: true, newId };
     if (this.devices[newId]) return { error: "NAME_TAKEN" };            // 房内重名(含占着座位的别的设备)→ 拒绝
-    this.devices[newId] = this.devices[oldId] || { holds: new Set() };  // 搬 holds(oldId 从未连接→空册)
+    this._moveDevice(oldId, newId);
+    return { ok: true, newId };
+  }
+  _moveDevice(oldId, newId) { // 原子改键:搬 holds(oldId 从未连接→空册)+ 座位持有者标记
+    this.devices[newId] = this.devices[oldId] || { holds: new Set() };
     delete this.devices[oldId];
     for (const s of Object.values(this.seats))
       if (s.holderDevices.includes(oldId)) s.holderDevices = s.holderDevices.map((d) => (d === oldId ? newId : d));
-    return { ok: true, newId };
+  }
+  // 首次连接 / 重连(hello{deviceId}):名字按 normalizeName 规范化后作为身份 key。返回 {id, changed}:
+  //   changed=true 时 DO 回 renamed{newId} 让客户端更新本地存储。
+  //   - 空名字(全空白/非字符串)→ 兜底生成「玩家xxxx」(不与房内已有设备重名)
+  //   - 旧版存档里的超长名字(规范化前写进 devices 的 key):截短名没人用 → 原子改键到截短名,座位不丢;
+  //     截短名已被别的设备占着 → 保留旧的长 key(宁可名字长,也不顶替别人身份)
+  helloDevice(raw) {
+    let id = normalizeName(raw);
+    if (!id) { id = this._freshName(); }
+    else if (raw !== id) {
+      if (this.devices[id]) { if (typeof raw === "string" && this.devices[raw]) id = raw; }
+      else {
+        const legacy = Object.keys(this.devices).filter((k) => k !== id && normalizeName(k) === id);
+        const from = legacy.includes(raw) ? raw : legacy.length === 1 ? legacy[0] : null;
+        if (from) this._moveDevice(from, id);
+      }
+    } else if (!this.devices[id]) { // 客户端已截短后发来(如加入表单),房里还挂着旧的长 key → 唯一匹配时迁过来
+      const legacy = Object.keys(this.devices).filter((k) => k !== id && normalizeName(k) === id);
+      if (legacy.length === 1) this._moveDevice(legacy[0], id);
+    }
+    this.connect(id);
+    return { id, changed: id !== raw };
+  }
+  _freshName() {
+    for (let i = 0; ; i++) {
+      const n = "玩家" + Math.floor(this.rng() * 1e4).toString().padStart(4, "0") + (i > 20 ? i : "");
+      if (!this.devices[n]) return n;
+    }
   }
 
   // 动态座位数(MIN~MAX,只从末位增减,永远 1..N 连续,不删中间/不重编号)。任意设备可点(无 holder 守卫)

@@ -10,7 +10,7 @@
 // 通用消息(所有游戏都有):
 //   hello{deviceId} / claimSeat{seatNo} / takeoverSeat{seatNo} / releaseSeat{seatNo} / rename{newId}
 //   addSeat / removeSeat / disbandRoom / action{…交给 core.action(deviceId,msg)}
-// 下发:roomState{…core.viewFor(deviceId)} / error{code} / renamed{newId} / roomClosed{reason} / actionResult{…}
+// 下发:roomState{…core.viewFor(deviceId)} / error{code} / renamed{newId,reason?}(改名回执;hello 名字被规范化时也发) / roomClosed{reason} / actionResult{…}
 // 游戏专属消息:onGameMessage 返回 undefined=不认识(忽略);返回 {error}=回错;返回其它=已处理(随后广播+落盘)。
 
 export const ROOM_TTL_MS = 2 * 60 * 60 * 1000; // 房间闲置存活:每次操作把 TTL 推后到"此刻+2h";到点自动清盘=房间消失
@@ -95,10 +95,12 @@ export class RoomDOBase {
     const id = this.dev(ws);
 
     switch (msg.type) {
-      case "hello": // { deviceId } —— 首次连接/重连,恢复该设备已认领的座位
-        this.setDev(ws, msg.deviceId);
-        core.connect(msg.deviceId);
+      case "hello": { // { deviceId } —— 首次连接/重连,恢复该设备已认领的座位;名字超长/为空时服务端规范化并回执新名字
+        const h = core.helloDevice(msg.deviceId);
+        this.setDev(ws, h.id);
+        if (h.changed) this.sendTo(ws, { type: "renamed", newId: h.id, reason: "normalized" });
         break;
+      }
       case "claimSeat": this.replyErr(ws, core.claimSeat(id, msg.seatNo)); break;   // 座位被占 → 提示需替换
       case "takeoverSeat": this.replyErr(ws, core.takeoverSeat(id, msg.seatNo)); break; // 解锁替换(前端已二次确认)
       case "releaseSeat": core.releaseSeat(id, msg.seatNo); break;

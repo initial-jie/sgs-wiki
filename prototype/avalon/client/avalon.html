@@ -48,7 +48,7 @@ body.disconnected #app{opacity:.5;pointer-events:none;filter:grayscale(.35)}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);background:#fff;color:#1a1405;padding:9px 16px;border-radius:6px;font-size:13px;opacity:0;transition:.25s;pointer-events:none;z-index:10000;max-width:90vw}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 .topbar{display:flex;gap:6px;justify-content:center;align-items:center;flex-wrap:wrap;margin-bottom:8px}
-.topbar .who{font-size:12px;color:var(--fg-soft)}
+.topbar .who{font-size:12px;color:var(--fg-soft)} .topbar .who .nmx{max-width:8.5em}
 .tm{display:inline-block;font-weight:700;border-radius:4px;padding:0 7px;color:#fff;font-size:12px}
 .tm.good{background:var(--good)} .tm.evil{background:var(--evil)}
 
@@ -107,6 +107,8 @@ button.magic{background:#6d4fc2;border-color:#8a6ff0;color:#fff;font-weight:700}
 .rolebig .rn{font-weight:900;font-size:20px;letter-spacing:.08em;color:#fff}
 .rolebig .re{font-size:12px;color:var(--fg-soft)}
 .rolebig.good{border-color:rgba(79,142,247,.5)} .rolebig.evil{border-color:rgba(229,72,77,.6)}
+/* 名字省略(名字最多 12 字,窄处仍可能溢出) */
+.nmx{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 .rimg{width:64px;height:92px;object-fit:cover;border-radius:5px;border:1px solid var(--line);background:#0a120f;flex:none;cursor:pointer}
 .rimg.sm{width:44px;height:62px}
 .knows{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
@@ -156,6 +158,7 @@ button.magic{background:#6d4fc2;border-color:#8a6ff0;color:#fff;font-weight:700}
 .result .ln{font-size:13px;margin:3px 0}
 .vt{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
 .vt td{padding:3px 6px;border-bottom:1px dotted var(--line);vertical-align:middle}
+.vt td.vn{max-width:6.5em} .vt td.vn .nmx{max-width:100%;display:block}
 .hist{font-size:12px;overflow-x:auto;-webkit-overflow-scrolling:touch}
 table.ht{border-collapse:separate;border-spacing:0}
 table.ht th,table.ht td{padding:4px 3px;text-align:center;border-bottom:1px dotted var(--line);white-space:nowrap}
@@ -280,7 +283,7 @@ function openCodex(focus){
   if(focus){ const e=$("#cx-"+focus); e&&e.scrollIntoView({block:"center"}); }
 }
 function openBigImg(f,title){ modal={t:"img"}; $("#modal").innerHTML=`<div class="mask" data-a="closeMask"><div class="sheet"><h2>${esc(title||"")}<span class="x" data-a="close">×</span></h2><img class="full" src="${esc(imgUrl(f))}" alt=""/></div></div>`; }
-const shortName=s=>{ const n=nameOf(s); return n.length>7?n.slice(0,6)+"…":n; };
+const shortName=s=>{ const n=Array.from(nameOf(s)); return n.length>7?n.slice(0,6).join("")+"…":n.join(""); };
 // 座位小标签:金底座位号 + 名字(t=队员蓝框,l=队长白圈)
 const pchip=(n,e)=>{ const s=state.seats[n]; return `<span class="pchip${e&&e.team.includes(n)?" t":""}${e&&e.leader===n?" l":""}" title="${n}号 ${esc(s?nameOf(s):"")}${e&&e.leader===n?" · 队长":""}${e&&e.team.includes(n)?" · 队员":""}"><b>${n}</b><span>${esc(s?shortName(s):"")}</span></span>`; };
 // 投票记录:行 = 玩家(座位号 + 名字),列 = 每一次投票,所以每个人的票一定和自己的名字在同一行
@@ -338,7 +341,7 @@ function render(){
 }
 function viewTopbar(){
   const ms=mySeats();
-  return `<div class="topbar"><span class="who">房间 <b>${esc(RC.code||state.roomCode)}</b> · ${esc(RC.deviceId)}${ms.length?" · 座位 "+ms.join("/"):""}</span>
+  return `<div class="topbar"><span class="who">房间 <b>${esc(RC.code||state.roomCode)}</b> · <span class="nmx" title="${esc(RC.deviceId)}">${esc(RC.deviceId)}</span>${ms.length?" · 座位 "+ms.join("/"):""}</span>
     <button class="xs ghost" data-a="rename">改名</button><button class="xs ghost" data-a="codex">📖 图鉴</button>${state.phase!=="setup"?`<button class="xs ghost" data-a="hist">🗳️ 记录</button>`:""}
     <button class="xs ghost" data-a="disband">解散</button></div>`;
 }
@@ -353,7 +356,7 @@ function viewSetup(){
   let h=`<div class="card"><h2>座位 <span class="tag">${N} 人 · 5~10</span></h2><div class="seats-setup">`;
   for(const s of seats){
     const mine=state.youHold.includes(s.seatNo), held=s.holderDevices.length>0;
-    h+=`<div class="seat${mine?" mine":""}"><span class="st">${s.seatNo}</span><span class="grow"><span class="who">${held?esc(nameOf(s))+(mine?" (我)":""):"空位"}</span></span>
+    h+=`<div class="seat${mine?" mine":""}"><span class="st">${s.seatNo}</span><span class="grow"><span class="who nmx" title="${esc(nameOf(s))}">${held?esc(nameOf(s))+(mine?" (我)":""):"空位"}</span></span>
       ${mine?`<button class="xs ghost" data-a="release" data-s="${s.seatNo}">离座</button>`:held?`<button class="xs ghost" data-a="takeover" data-s="${s.seatNo}">替换</button>`:`<button class="xs primary" data-a="claim" data-s="${s.seatNo}">落座</button>`}</div>`;
   }
   h+=`</div><div class="row" style="margin-top:6px"><button class="sm ghost" data-a="addSeat">＋ 加座位</button><button class="sm ghost" data-a="removeSeat">－ 减座位</button><span class="hint">圆桌按逆时针排座(1 号在正上方,往左是 2 号,同三国杀);一台手机可代持多个座位。</span></div></div>`;
@@ -551,7 +554,7 @@ function viewResult(){
   let h=`<div class="card result"><div class="big ${r.winner==="rogue"?(rteam(r.roles[r.rogue])):r.winner}">${title}</div><div class="ln" style="text-align:center">${esc(r.reason)}</div>`;
   if(r.recruit) h+=`<div class="ln" style="text-align:center">🤝 招募:刺客 ${r.recruit.by}号 猜 ${r.recruit.target}号 → ${r.recruit.hit?"猜中,他转为坏人并代替刺客刺杀":"猜错"}</div>`;
   const hitBy=s=>r.assassinTarget===s.seatNo?" 🗡️被指认":(r.assassinTargets||[]).includes(s.seatNo)?" 🗡️被指认为信使":"";
-  h+=`<table class="vt">${seatsArr().map(s=>`<tr><td><b>${s.seatNo}号</b> ${esc(nameOf(s))}</td><td>${s.img?`<img class="rimg sm" src="${esc(imgUrl(s.img))}" alt="" data-a="bigimg" data-f="${esc(s.img)}" onerror="this.remove()"/>`:""}</td><td>${ric(s.role)} ${esc(rn(s.role))}${s.team!==rteam(s.role)?(r.recruit&&r.recruit.hit&&r.recruit.target===s.seatNo?"(被招募)":"(互换后)"):""}</td><td>${tmHtml(s.team)}${r.winners.includes(s.seatNo)?" 🏆":""}${hitBy(s)}</td></tr>`).join("")}</table>`;
+  h+=`<table class="vt">${seatsArr().map(s=>`<tr><td class="vn" title="${s.seatNo}号 ${esc(nameOf(s))}"><b>${s.seatNo}号</b><span class="nmx">${esc(nameOf(s))}</span></td><td>${s.img?`<img class="rimg sm" src="${esc(imgUrl(s.img))}" alt="" data-a="bigimg" data-f="${esc(s.img)}" onerror="this.remove()"/>`:""}</td><td>${ric(s.role)} ${esc(rn(s.role))}${s.team!==rteam(s.role)?(r.recruit&&r.recruit.hit&&r.recruit.target===s.seatNo?"(被招募)":"(互换后)"):""}</td><td>${tmHtml(s.team)}${r.winners.includes(s.seatNo)?" 🏆":""}${hitBy(s)}</td></tr>`).join("")}</table>`;
   const EF={minus:"≥3 好信去掉一张失败",plus:"≥2 坏信加一张失败",cancel:"信件抵消"};
   h+=`<details style="margin-top:8px"><summary>⚔️ 每个任务谁出了什么</summary>${state.quests.filter(q=>q.result).map(q=>`<div class="ln">第 ${q.no} 任务(${q.result==="success"?"成功":"失败"},队长 ${q.leader}号${q.watch!=null?",⌚ "+q.watch+"号":""}):${Object.entries(q.played||{}).map(([n,c])=>`${n}号${cardTag(c)}`).join(" ")}${q.excaliburUse?` · ⚔️ ${q.excaliburUse.by}号 换了 ${q.excaliburUse.target}号(原 ${cardTag(q.excaliburUse.original)})`:""}${q.flipped?" · ✨ 魔法反转":""}${q.letterEffect?" · ✉️ "+EF[q.letterEffect]:""}</div>`).join("")}</details>`;
   h+=`<div class="row" style="margin-top:10px"><button class="primary grow" data-a="newGame">再来一局(保留配置)</button><button class="ghost" data-a="hist">🗳️ 投票记录</button></div></div>`;

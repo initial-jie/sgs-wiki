@@ -40,6 +40,9 @@
       return (location.protocol==="https:"?"wss://":"ws://")+location.host;
     return "ws://localhost:8787";
   }
+  // 设备名规范化(与服务端 room-base.mjs normalizeName 同口径:去控制字符、trim、按码点最多 12 字,emoji 不截半)
+  const NAME_MAX=12;
+  function normName(s){return Array.from(String(s==null?"":s).replace(/[\u0000-\u001f\u007f]/g,"").trim()).slice(0,NAME_MAX).join("").trim();}
   const COMMON_ERR={NAME_TAKEN:"该名字已被同房玩家占用,换一个",EMPTY_NAME:"名字不能为空",SEAT_TAKEN:"座位已被占用",NOT_HOLDER:"你没有持有该座位",MAX_SEATS:"座位已达上限",MIN_SEATS:"座位已达下限"};
 
   function create(opts){
@@ -79,7 +82,7 @@
         let m; try{m=JSON.parse(e.data);}catch(err){return;}
         if(m.type==="roomState"){lastState=m;o.onState&&o.onState(m);return;}
         if(m.type==="roomClosed"){rc.intentionalClose=true;rc.connected=false;updateConnBar();toast(m.reason==="ttl"?"房间闲置超时,已自动解散":"房间已被解散");try{ws.close();}catch(err){}o.onClosed&&o.onClosed(m.reason);return;}
-        if(m.type==="renamed"){rc.deviceId=m.newId;lsSet(DEVICE_KEY,m.newId);toast("已改名为「"+m.newId+"」");o.onRenamed&&o.onRenamed(m.newId);return;}
+        if(m.type==="renamed"){rc.deviceId=m.newId;lsSet(DEVICE_KEY,m.newId);toast(m.reason==="normalized"?("名字最多 "+NAME_MAX+" 个字,已改为「"+m.newId+"」"):("已改名为「"+m.newId+"」"));o.onRenamed&&o.onRenamed(m.newId);return;}
         if(m.type==="error"){const t=o.errorText[m.code]||COMMON_ERR[m.code];toast(t||("操作被拒:"+m.code));o.onMessage&&o.onMessage(m);return;}
         o.onMessage&&o.onMessage(m);
       };
@@ -91,7 +94,7 @@
       lsSet(BASE_KEY,base);
       updateConnBar();openSocket();
     }
-    function setDeviceId(nm){rc.deviceId=nm;lsSet(DEVICE_KEY,nm);}
+    function setDeviceId(nm){nm=normName(nm)||randomId();rc.deviceId=nm;lsSet(DEVICE_KEY,nm);}
     // 最近房间:按 wsPath 的 /api/<api>/ 段反推当前游戏,记 {key,code,at},同游戏同码去重,最多 RECENT_MAX 条
     function recordRecent(code){
       try{ const api=(/^\/api\/([a-z0-9_-]+)\//i.exec(o.wsPath("0000"))||[])[1]; const g=GAMES.find(g=>g.api===api); if(!g) return;
@@ -99,7 +102,7 @@
         arr.unshift({key:g.key,code,at:Date.now()}); lsSet(RECENT_KEY,JSON.stringify(arr.slice(0,RECENT_MAX))); }catch(e){}
     }
     // 改名:prompt → 服务端原子改键;回执 renamed 后更新本地
-    function promptRename(){const nn=(prompt("改名(房内显示,不影响座位归属)",rc.deviceId)||"").trim();if(!nn||nn===rc.deviceId)return;send({type:"rename",newId:nn});}
+    function promptRename(){const nn=normName(prompt("改名(房内显示,不影响座位归属,最多 "+NAME_MAX+" 个字)",rc.deviceId)||"");if(!nn||nn===rc.deviceId)return;send({type:"rename",newId:nn});}
 
     // 手机切回前台 / 网络恢复 → 立刻重连(掉线主因是切窗口,onclose 有时要切回前台才触发)
     document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")reconnectNow();});
@@ -119,7 +122,7 @@
     <div class="row" style="margin-top:2px"><label class="grow">你的名字 / ID
       <input id="i-name" value="${esc(rc.deviceId)}" maxlength="12" placeholder="如:小明。留空则随机"></label>
       <button class="ghost" id="b-nrand" title="随机一个 ID" style="align-self:flex-end">🎲</button></div>
-    <div class="hint">用来区分不同手机 —— <b>别和同房玩家重复</b>。可自定义,也可留空/点🎲随机。</div>
+    <div class="hint">用来区分不同手机 —— <b>别和同房玩家重复</b>,最多 12 个字。可自定义,也可留空/点🎲随机。</div>
     <div class="row" style="margin-top:12px"><label>房间码<input id="i-code" value="${esc(qc||opts.defaultCode||"1234")}" maxlength="4" inputmode="numeric" style="width:90px"></label>
       <button class="ghost" id="b-rand">随机</button><button class="primary grow" id="b-conn">连接</button></div>
     <div class="hint">${opts.hint||"同一房间码即进同一桌。"}</div>
@@ -132,7 +135,7 @@
     $("#b-conn")&&($("#b-conn").onclick=()=>{
       const base=($("#i-base")&&$("#i-base").value)||defaultBase(),code=$("#i-code").value.trim();
       if(!/^\d{4}$/.test(code))return toast("房间码要 4 位数字");
-      let nm=(($("#i-name")&&$("#i-name").value)||"").trim();
+      let nm=normName(($("#i-name")&&$("#i-name").value)||"");
       if(!nm) nm=randomId();
       rc.setDeviceId(nm);
       rc.connect(base,code);
@@ -254,5 +257,5 @@
     b.onclick=feedbackOpen; document.body.appendChild(b);
   }
   if(document.readyState==="loading") document.addEventListener("DOMContentLoaded",fbMountFab); else fbMountFab();
-  window.RoomClient={create,esc,toast,defaultBase,randomId,randomCode,connectFormHtml,bindConnectForm,lsGet,lsSet,$,searchRank,searchList,gamesNav,GAMES,feedback:feedbackOpen};
+  window.RoomClient={create,normName,NAME_MAX,esc,toast,defaultBase,randomId,randomCode,connectFormHtml,bindConnectForm,lsGet,lsSet,$,searchRank,searchList,gamesNav,GAMES,feedback:feedbackOpen};
 })();
