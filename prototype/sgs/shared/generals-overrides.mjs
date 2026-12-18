@@ -888,6 +888,39 @@ export const OFFLINE_HEROES = [
     avatar: "https://web.sanguosha.com/220/h5_2/res/runtime/pc/general/skinShop/66700.png",
     tool: null, offline: true,
   },
+  // ↓ 2026-12-18 OL 冬至活动(12.19-12.25)新品武将,官网花名册(707)/API 当日未收录 → 手录,graduate 候选。
+  // olwiki 当日 502/504 挂着 → 数据抄自 wiki.xiaochao.org/generals/{id}/(三国杀 OL Wiki,标「已入正式配置」:势力/将灯/品质/体力/性别/技能/特点/定位),
+  // 并与 B 站 BWIKI wiki.biligame.com/sgsol/{名} 的「经典」版技能逐条核对(内容一致,只有标点/分行差异)。真 id 由两站 + 官方图床原画对上官方公告 news/20261215_6177_0717 的经典原画确认。
+  // 官方公告 news/20261215_4766_2314 只有获取途径(族陆昙 冬至祈福 / 界曹休 商城直售),没有技能文本。
+  // 族陆昙 —— 真 id 762(吴郡陆氏,带宗族技〖泽烈〗,文本与库里族陆绩/族陆景/族陆郁生一致)。noname 上游 clan_lutan 是 2026-08 测试服 1 版〖款曲〗,已过时。
+  {
+    id: 9070, name: "族陆昙", genre: "门阀士族", series: "标", faction: "吴",
+    factionSelectable: false, quality: "传说", hp: 3, initialHp: null,
+    tags: ["全能", "卖血"],
+    skills: [
+      { name: "款曲", effect: "出牌阶段开始时，你可执行至多两项：1.弃置至多两张牌；2.受到1点伤害；3.回复1点体力。然后若你手牌数等于体力值，你获得一名角色一张牌，令其依次执行剩余项。" },
+      { name: "暗流", effect: "当你受到伤害后，你可以令至多X名角色各弃置一张牌，然后你摸X张牌（X为与你手牌数相同的角色数且至多为5）。" },
+      { name: "泽烈", effect: "宗族技，当同族角色失去其场上的所有牌后，你可令一名角色本回合下一次摸牌/弃牌后，其再摸一张牌/弃一张牌。" },
+    ],
+    characteristic: "群体弃牌，自己可大量摸牌。",
+    cover: "https://web.sanguosha.com/220/h5_2/res/runtime/pc/general/big/static/76200.png",
+    avatar: "https://web.sanguosha.com/220/h5_2/res/runtime/pc/general/skinShop/76200.png",
+    tool: null, offline: true,
+  },
+  // 界曹休 —— 真 id 767(将灯 界一将,BWIKI 武将包「界一将成名-2015」;标曹休 333 仍保留)。noname 上游 ol_caoxiu 是测试服 1 版千驹/倾袭,已过时。
+  {
+    id: 9071, name: "界曹休", genre: "界限突破", series: "界", faction: "魏",
+    factionSelectable: false, quality: "史诗", hp: 4, initialHp: null,
+    tags: ["进攻", "爆发", "控制"],
+    skills: [
+      { name: "千驹", effect: "锁定技，你每损失1点体力，你计算与其他角色的距离便-1。出牌阶段开始时，若全场角色均在你的攻击范围内，你本回合使用【杀】的次数+1，并获得一张攻击范围X的武器牌（X为你已损失体力值且每个范围限一次）。" },
+      { name: "倾袭", effect: "当你使用【杀】时，你可选择一项：1.令所有目标弃置你攻击范围张牌；2.此【杀】伤害+1。若你的装备区有武器牌，则改为其依次执行这两项，然后弃置此牌。" },
+    ],
+    characteristic: "使用杀造成伤害后有较高收益，需要武器牌。",
+    cover: "https://web.sanguosha.com/220/h5_2/res/runtime/pc/general/big/static/76700.png",
+    avatar: "https://web.sanguosha.com/220/h5_2/res/runtime/pc/general/skinShop/76700.png",
+    tool: null, offline: true,
+  },
 ];
 
 // 就地修改并返回 list。幂等:同 id 的线下武将已存在则整条替换。warn 收集未命中的技能名。
