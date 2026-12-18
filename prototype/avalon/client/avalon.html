@@ -219,7 +219,7 @@ const RC=RoomClient.create({
   errorText:{NOT_SETUP:"对局已开始,不能改设置/座位",DECK_SIZE:"角色张数必须等于人数",ROLE_MAX:"该角色数量超过上限",BAD_ROLES:"角色配置不合法",BAD_CONFIG:"配置不合法",PLAYER_COUNT:"只支持 5~10 人",
     EVIL_COUNT:"坏人数量与人数表不符",LANCELOT_PAIR:"兰斯洛特必须好坏成对",MORGANA_NEEDS_PERCIVAL:"莫甘娜必须和派西维尔一起用",MERLIN_NEEDS_ASSASSIN:"有梅林就必须有刺客",MESSENGER_SET:"信使三张(资深/初级/坏)要一起用",UNTRUSTWORTHY_NEEDS_ASSASSIN:"不忠的仆人必须配刺客",BAD_WATCH:"手表必须交给队内一名队员",NOT_RECRUIT:"现在不是招募阶段",
     NOT_TEAMBUILD:"现在不是组队阶段",NOT_LEADER:"只有队长能提议",BAD_TEAM:"队伍人数不对",BAD_EXCALIBUR:"王者之剑必须给队内一名非队长队员",NOT_VOTE:"现在不是投票阶段",
-    NOT_QUEST:"现在不是任务阶段",CARDS_LOCKED:"任务卡已收齐",NOT_ON_TEAM:"你不在队伍里",CARD_NOT_ALLOWED:"你的角色不能出这张卡",NOT_EXCALIBUR:"现在不能用王者之剑",BAD_TARGET:"目标不合法",
+    NOT_QUEST:"现在不是任务阶段",CARDS_LOCKED:"任务卡已收齐",NOT_ON_TEAM:"你不在队伍里",CARD_NOT_ALLOWED:"这张卡你出不了,换一张",NOT_EXCALIBUR:"现在不能用王者之剑",BAD_TARGET:"目标不合法",
     NOT_LADY:"现在不是湖中仙女阶段",LADY_USED:"用过湖中仙女的人不能被验",NOT_ASSASSIN:"现在不是刺杀阶段"},
   beforeConnect(){ state=null; closeModal(); roleOpen=false; roleSeen={}; teamSel=[]; exSel=null; watchSel=null; dblSel=[]; asDouble=false; },
   onState(m){ const prev=state; state=m; afterState(prev); autoSeat(); render(); },
@@ -260,7 +260,8 @@ function afterState(prev){
   if(!prev||state.phase==="setup"||(prev.phase==="setup"&&state.phase!=="setup")){ roleOpen=false; roleSeen={}; markRoleSeen(); }
   else { for(const n of state.youHold||[]) if(roleSeen[n]===undefined&&state.seats[n]) roleSeen[n]=roleSig(state.seats[n]); } // 中途新认领的座位:当前信息不算"新"
   const key=state.phase+":"+state.questNo+":"+(state.history||[]).length+":"+(curQ()&&curQ().sub);
-  if(prev&&(prev.phase!==state.phase||prev.questNo!==state.questNo)){ teamSel=[]; exSel=null; watchSel=null; dblSel=[]; asDouble=false; modalSel=null; }
+  for(const n of Object.keys(qEdit)){ const s=state.seats[n]; if(state.phase!=="quest"||!s||s.card!==qEdit[n]) delete qEdit[n]; } // 改成功(卡变了)或离开出卡阶段 → 收回按钮组
+  if(prev&&(prev.phase!==state.phase||prev.questNo!==state.questNo)){ qEdit={}; teamSel=[]; exSel=null; watchSel=null; dblSel=[]; asDouble=false; modalSel=null; }
   afterState.k=key;
 }
 // 一机多座:自动切到"该行动"的座位
@@ -475,6 +476,7 @@ function viewTable(){
   return h;
 }
 let modalSel=null; // 湖中仙女/刺客/王者之剑 的点选
+let qEdit={};       // 出卡面板「改一张」:qEdit[座位]=点「改一张」时服务端记的卡(只用来判断改成功没有,不渲染)
 function layoutTable(){
   const t=$("#table"); if(!t) return;
   for(const el of t.querySelectorAll(".pc")){ const i=+el.dataset.i, N=+el.dataset.n; const a=-Math.PI/2-2*Math.PI*i/N; /* 逆时针:1 号正上方,2 号在它左边(同三国杀的座次) */ el.style.left=(50+41*Math.cos(a))+"%"; el.style.top=(50+41*Math.sin(a))+"%"; }
@@ -515,14 +517,16 @@ function viewQuest(){
   }
   if(!s.onTeam) h+=`<div class="hint">你不在本次队伍里。队员:${q.team.map(x=>x+"号").join("、")},已出卡 ${q.playedCount}/${q.team.length}。</div>`;
   else {
-    const allowed=s.allowed||["success"];
-    let tip=allowed.length===1?(allowed[0]==="success"?"你只能出「成功」。":"你(疯子)必须出「失败」。"):"你可出:"+allowed.map(c=>"「"+CARD(c).name+"」").join("")+"。";
-    if(s.goodMsgUsed!=null) tip+=` 好信已出 ${s.goodMsgUsed}/${DATA.goodMsgMax||2} 张。`;
+    // 出卡面板对所有人一样(防旁人瞥见):按钮 = 本局公开卡种 cardSet,不看本人 allowed;出卡后不回显出了哪张
+    const set=state.cardSet||["success","fail"];
+    let tip="选一张任务卡盖出。不符合你身份的卡出不了。";
     if(q.watch===n) tip+=" 你持有手表 ⌚,本任务不能出盗贼卡。";
-    if(allowed.includes("magic")) tip+=" 魔法:奇数张反转任务结果,两张抵消。";
+    if(set.includes("magic")) tip+=" 魔法:奇数张反转任务结果,两张抵消。";
     if(q.twoFails) tip+=" 本任务需两张失败才算失败。";
-    h+=`<div class="panel"><div class="ti">你在队伍里,请出任务卡</div><div class="tp">${esc(tip)}${s.card?`<br><b style="color:var(--amber)">已出「${esc(CARD(s.card).name)}」</b>(收齐前可改)`:""}</div>
-      <div class="bigbtns">${allowed.map(c=>`<button class="${cval(c)==="fail"?"danger":cval(c)==="magic"?"magic":"ok"} ${s.card===c?"":"ghost"}" data-a="qcard" data-c="${c}">${CARD(c).icon} ${esc(CARD(c).name)}</button>`).join("")}</div></div>`;
+    if(s.card!=null&&!(n in qEdit)) h+=`<div class="panel"><div class="ti">✅ 已出卡,等待其他队员</div><div class="tp">已出 ${q.playedCount}/${q.team.length}。收齐前可以改。</div>
+      <div class="row" style="margin-top:8px"><button class="ghost" data-a="qedit">改一张</button></div></div>`;
+    else h+=`<div class="panel"><div class="ti">你在队伍里,请出任务卡</div><div class="tp">${esc(tip)}</div>
+      <div class="bigbtns">${set.map(c=>`<button class="${cval(c)==="fail"?"danger":cval(c)==="magic"?"magic":"ok"}" data-a="qcard" data-c="${c}">${CARD(c).icon} ${esc(CARD(c).name)}</button>`).join("")}</div>${n in qEdit?`<div class="row" style="margin-top:8px"><button class="sm ghost" data-a="qeditCancel">不改了</button></div>`:""}</div>`;
   }
   return h+`</div>`;
 }
@@ -587,6 +591,7 @@ function viewMyRoles(){
     h+=`<div class="rolebig ${team}">${s.img?`<img class="rimg" src="${esc(imgUrl(s.img))}" alt="" data-a="bigimg" data-f="${esc(s.img)}" data-t="${esc(r.name)}" onerror="this.outerHTML='<div class=ic>${r.icon}</div>'"/>`:`<div class="ic">${r.icon}</div>`}<div class="grow"><div class="rn">${n}号 · ${esc(r.name)} ${tmHtml(team)}${team!==r.team?` <span class="chip">${s.recruited?"已被招募,转为坏人":"阵营已互换"}</span>`:""}</div><div class="re">${esc(r.desc)}</div></div></div>`;
     if(s.knows&&s.knows.length) h+=`<div class="knows">${s.knows.map(k=>`<span class="kn"><b>${k.seat}</b>号 ${esc(k.tag)}</span>`).join("")}</div>`;
     if(s.info) h+=`<div class="note">${esc(s.info)}</div>`;
+    if(s.goodMsgUsed!=null) h+=`<div class="note">💌 好信整局已出 ${s.goodMsgUsed}/${DATA.goodMsgMax||2} 张(出满后只能出成功)。</div>`;
     for(const t of (s.notes||[])) h+=`<div class="note">${esc(t)}</div>`;
   }
   return h+`<div class="rfold"><button class="sm ghost" data-a="roleToggle">🙈 收起身份</button></div></div>`;
@@ -634,6 +639,8 @@ document.addEventListener("click",e=>{
     case "propose": act("propose",{seatNo:curActSeat(),team:teamSel,excalibur:exSel,watch:watchSel}); break;
     case "vote": act("vote",{seatNo:curActSeat(),approve:b.dataset.v==="1"}); break;
     case "qcard": act("questCard",{seatNo:curActSeat(),card:b.dataset.c}); break;
+    case "qedit": { const n=curActSeat(), s=state.seats[n]; if(s) qEdit[n]=s.card; render(); break; }
+    case "qeditCancel": delete qEdit[curActSeat()]; render(); break;
     case "exUse": if(modalSel!=null&&confirm(`用王者之剑换掉 ${modalSel}号 的任务卡?`)){ act("excalibur",{seatNo:curActSeat(),target:modalSel}); modalSel=null; } break;
     case "exSkip": act("excalibur",{seatNo:curActSeat(),target:null}); modalSel=null; break;
     case "ladyGo": if(modalSel!=null){ act("ladyCheck",{seatNo:curActSeat(),target:modalSel}); modalSel=null; } break;

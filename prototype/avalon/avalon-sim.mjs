@@ -378,5 +378,21 @@ console.log("\n=== 持久化 / 新一局 ===");
   check("新一局:回到准备,保留角色配置与房间设置,清空身份", act(1, { op: "newGame" }).ok && room.phase === "setup" && room.roles.length === 6 && room.config.lady === true && room.seats[1].role === null && room.history.length === 0);
 }
 
+console.log("\n=== 出卡面板卡种 cardSet(公开,与身份无关)===");
+{
+  const { room, dev, act } = mk(5, ["merlin", "percival", "servant", "morgana", "assassin"], 21);
+  act(1, { op: "startGame" }); room.connect("旁观"); const vs = [1, 2, 3, 4, 5].map((i) => room.viewFor(dev[i]).cardSet.join()); vs.push(room.viewFor("旁观").cardSet.join());
+  check("基础局:好人/坏人/旁观设备看到的卡种都相同 = 成功+失败", vs.every((x) => x === "success,fail"), vs.join(" | "));
+  const R2 = ["merlin", "messenger_senior", "messenger_junior", "untrustworthy", "sorcerer_good", "messenger_evil", "rogue_evil", "assassin"];
+  const g = mk(8, R2, 22); g.act(1, { op: "startGame" });
+  const ws = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => g.V(i).cardSet.join());
+  check("信使+盗贼+巫师局:卡种随角色配置变化且人人相同", ws.every((x) => x === "success,fail,goodMsg,evilMsg,rogueSuccess,rogueFail,magic"), ws[0]);
+  const g2 = mk(7, ["merlin", "percival", "rogue_good", "servant", "morgana", "rogue_evil", "assassin"], 23); g2.act(1, { op: "startGame" });
+  check("只有盗贼:成功/失败/盗贼成功/盗贼失败", g2.V(1).cardSet.join() === "success,fail,rogueSuccess,rogueFail" && g2.V(6).cardSet.join() === g2.V(1).cardSet.join());
+  layout(room, ["merlin", "percival", "servant", "morgana", "assassin"], 1);
+  act(1, { op: "propose", team: [1, 4] }); for (let i = 1; i <= 5; i++) act(i, { op: "vote", seatNo: i, approve: true });
+  check("好人点「失败」仍被服务端拒(CARD_NOT_ALLOWED),坏人可以", room.phase === "quest" && act(1, { op: "questCard", seatNo: 1, card: "fail" }).error === "CARD_NOT_ALLOWED" && act(4, { op: "questCard", seatNo: 4, card: "fail" }).ok);
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

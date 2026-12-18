@@ -322,6 +322,15 @@ export class AvalonCore extends RoomBase {
     this._log(`队长传给 ${this.leader}号(本任务已否决 ${this.voteTrack} 次${this.forcedNow() ? ",下一车必发" : ""})`);
   }
   // 该座位本次任务能出哪些卡
+  // 本局出卡面板上的卡种(公开,与本人身份无关):基础 成功+失败,有信使加 好信/坏信,有盗贼加 盗贼成功/盗贼失败,有巫师加 魔法。
+  // 只由公开的角色配置决定——每个队员面板一样,实际能不能出由 allowedCards 在服务端判(CARD_NOT_ALLOWED)
+  cardSet() {
+    const out = ["success", "fail"];
+    if (this._hasMessengers()) out.push("goodMsg", "evilMsg");
+    if (this._hasRogue()) out.push("rogueSuccess", "rogueFail");
+    if (this._hasRole("sorcerer_good") || this._hasRole("sorcerer_evil")) out.push("magic");
+    return out;
+  }
   allowedCards(n) {
     const r = this._roleOf(n), team = this.teamNow(n);
     const q = this.quests[this.questNo - 1], hasWatch = !!(q && q.watch === n);
@@ -503,7 +512,7 @@ export class AvalonCore extends RoomBase {
     if (this.phase === "assassin" || this.phase === "recruit") { const a = this.phase === "recruit" ? this._seatWithRole("assassin") : this._assassinSeat(); const iAmEvil = [...holds].some((n) => this.seats[n] && this.seats[n].role && this.teamNow(n) === "evil"); assassin = { seat: iAmEvil || holds.has(a) ? a : null, double: this.phase === "assassin" && this._hasGoodMessengers() }; }
     return {
       phase: this.phase, roles: this.roles.slice(), config: clone(this.config), table: PLAYERS[N] ? clone(PLAYERS[N]) : null, rolesCheck: this.phase === "setup" ? this.checkRoles() : null,
-      questNo: this.questNo, quests, voteTrack: this.voteTrack, leader: this.leader, forcedNext: this.phase === "teamBuild" && this.forcedNow(),
+      questNo: this.questNo, cardSet: this.cardSet(), quests, voteTrack: this.voteTrack, leader: this.leader, forcedNext: this.phase === "teamBuild" && this.forcedNow(),
       watchNeeded: this.phase !== "setup" && this.phase !== "over" && this._watchNeeded(), letters: this._hasMessengers() ? this.letters() : null, recruited: this.recruited, recruit: this.recruit ? clone(this.recruit) : null,
       proposal: this.proposal ? { team: this.proposal.team.slice(), excalibur: this.proposal.excalibur, watch: this.proposal.watch ?? null, votedCount: this.seatNos().filter((n) => this.seats[n].vote != null).length } : null,
       history: clone(this.history),
