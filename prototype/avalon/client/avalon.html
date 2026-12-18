@@ -638,7 +638,7 @@ document.addEventListener("click",e=>{
     case "clearTeam": teamSel=[]; exSel=null; watchSel=null; render(); break;
     case "propose": act("propose",{seatNo:curActSeat(),team:teamSel,excalibur:exSel,watch:watchSel}); break;
     case "vote": act("vote",{seatNo:curActSeat(),approve:b.dataset.v==="1"}); break;
-    case "qcard": act("questCard",{seatNo:curActSeat(),card:b.dataset.c}); break;
+    case "qcard": delete qEdit[curActSeat()]; act("questCard",{seatNo:curActSeat(),card:b.dataset.c}); break; /* 改卡时选回原来那张也收回按钮组(服务端状态不变,靠这里收) */
     case "qedit": { const n=curActSeat(), s=state.seats[n]; if(s) qEdit[n]=s.card; render(); break; }
     case "qeditCancel": delete qEdit[curActSeat()]; render(); break;
     case "exUse": if(modalSel!=null&&confirm(`用王者之剑换掉 ${modalSel}号 的任务卡?`)){ act("excalibur",{seatNo:curActSeat(),target:modalSel}); modalSel=null; } break;
