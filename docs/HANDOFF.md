@@ -4,7 +4,9 @@
 
 > ⚠ **开发分工(用户 2026-12-08 定,省 Fable 额度)**:主 agent 只出 plan + review + 给 deploy 命令,实现一律交给 `Agent` 工具 `model: "opus"` 的子 agent。细则见仓库根目录 `CLAUDE.md`。
 
-## 💬 玩家反馈收集(2026-12-05,所有房间共用,待 deploy)
+> ✅ **worker 最近一次 deploy:2026-12-18(用户自己跑,版本 68d40f89,对应提交 efeb4a1)**。在此之前各段标的「待 deploy」凡是 worker 侧的都已上线;无名杀本体(Pages)那边的待 deploy 不在此列。线上两条阿瓦隆反馈(隐藏身份 / 名字长度)已标记已处理。
+
+## 💬 玩家反馈收集(2026-12-05,所有房间共用)
 
 - **入口**:公共客户端 `prototype/common/client/room-client.js` 自动在每个加载它的页面右下角挂「💬」悬浮按钮(七个房间页 + /hub + /feedback;`window.ROOM_FEEDBACK_FAB=false` 可关),`gamesNav()` 页脚链接里也有「💬 反馈」;`RoomClient.feedback()` 手动打开。弹层自带样式(`#rcfb-*`,不依赖各页 CSS,z-index 低于各页 `.mask` 的悬浮按钮 70 / 弹层 10001),选游戏 + 文字(≤1000 字,草稿存 localStorage `rcfb_draft`)。
 - **自动附带**:游戏 key(按 wsPath 的 api 段反推,否则按路径)、房间码、设备名、最近一次 roomState 的 `phase` / 座位数 / 本机座位、路径、视口、UA。**新房间不用写任何代码**,只要加载 room-client.js 就有。
@@ -14,7 +16,7 @@
 - 断言 `node prototype/common/feedback-test.mjs` **18**(假 storage;node 下用 loader 钩子把 `.html` import 变空串)。
 - 没做:无名杀线上牌桌(独立 Pages 应用,不加载 room-client.js)、wiki 静态站、截图附件、提交后通知(飞书/邮件)。
 
-## 🏷️ 玩家名字(deviceId)长度统一 12 字(2026-12-18,七个房间共用,待 deploy)
+## 🏷️ 玩家名字(deviceId)长度统一 12 字(2026-12-18,七个房间共用)
 
 - 起因:阿瓦隆 12-12 反馈「这个id没有长度限制」——加入表单有 `maxlength=12`、改名服务端截 12,但首次连接 `hello{deviceId}` 服务端不校验、`setDeviceId/promptRename` 不截,手机拼音输入能绕过 maxlength。
 - **服务端** `common/room-base.mjs`:`normalizeName(s)`(`NAME_MAX`=12;String → 去控制字符 → trim → `Array.from` 按码点截 12 → 再 trim;emoji 不截半,确定性)。`renameDevice` 改用它(仍拒 `EMPTY_NAME`/`NAME_TAKEN`),改键抽成 `_moveDevice`。新增 `helloDevice(raw)` → `{id,changed}`:空名字兜底「玩家xxxx」(不与房内重名);**旧存档里的超长 key**(规范化之前写进 devices 的)在截短名没人用时原子迁到截短名(座位不丢;客户端发长名或已截短的名都能迁,后者要求唯一匹配),截短名已被别的设备占则保留旧长 key(不顶替别人)。`room-do.mjs` 的 hello 走它,`changed` 时回 `renamed{newId,reason:"normalized"}`(先于 roomState)。七个 DO 都继承 `RoomDOBase`,三国杀 `RoomDO.onMessage` 只是包一层 `super.onMessage`,全部生效。
