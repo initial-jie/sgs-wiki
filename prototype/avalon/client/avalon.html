@@ -107,6 +107,12 @@ button.magic{background:#6d4fc2;border-color:#8a6ff0;color:#fff;font-weight:700}
 .rolebig .rn{font-weight:900;font-size:20px;letter-spacing:.08em;color:#fff}
 .rolebig .re{font-size:12px;color:var(--fg-soft)}
 .rolebig.good{border-color:rgba(79,142,247,.5)} .rolebig.evil{border-color:rgba(229,72,77,.6)}
+/* 身份卡收起/展开(防旁人瞥见):收起时不渲染任何角色/阵营内容 */
+.card h2.rtog{cursor:pointer;-webkit-user-select:none;user-select:none}
+.rhide{display:flex;align-items:center;justify-content:center;gap:8px;padding:14px 10px;border:1px dashed var(--line);border-radius:10px;background:rgba(10,18,15,.6);color:var(--fg-soft);font-size:14px;cursor:pointer}
+.rnew{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;background:var(--red);color:#fff;font-size:11px;font-weight:700;letter-spacing:0;vertical-align:middle}
+.rnew::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#fff;margin-right:4px;vertical-align:middle}
+.rfold{margin-top:8px;text-align:center}
 /* 名字省略(名字最多 12 字,窄处仍可能溢出) */
 .nmx{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 .rimg{width:64px;height:92px;object-fit:cover;border-radius:5px;border:1px solid var(--line);background:#0a120f;flex:none;cursor:pointer}
@@ -206,6 +212,7 @@ let actSeat=null;           // 多座位代持时当前操作的座位
 let teamSel=[], exSel=null, watchSel=null; // 队长组队点选(队员 / 持剑者 / 手表)
 let dblSel=[], asDouble=false;              // 刺客改指认两名好信使 的点选
 let modal=null;
+let roleOpen=false, roleSeen={};            // 🪪 我的身份 收起/展开(本机内存,默认收起);roleSeen[座位]=上次展开时看到的信息签名
 
 const RC=RoomClient.create({
   wsPath: code=>"/api/avalon/"+code+"/ws",
@@ -214,7 +221,7 @@ const RC=RoomClient.create({
     NOT_TEAMBUILD:"现在不是组队阶段",NOT_LEADER:"只有队长能提议",BAD_TEAM:"队伍人数不对",BAD_EXCALIBUR:"王者之剑必须给队内一名非队长队员",NOT_VOTE:"现在不是投票阶段",
     NOT_QUEST:"现在不是任务阶段",CARDS_LOCKED:"任务卡已收齐",NOT_ON_TEAM:"你不在队伍里",CARD_NOT_ALLOWED:"你的角色不能出这张卡",NOT_EXCALIBUR:"现在不能用王者之剑",BAD_TARGET:"目标不合法",
     NOT_LADY:"现在不是湖中仙女阶段",LADY_USED:"用过湖中仙女的人不能被验",NOT_ASSASSIN:"现在不是刺杀阶段"},
-  beforeConnect(){ state=null; closeModal(); teamSel=[]; exSel=null; watchSel=null; dblSel=[]; asDouble=false; },
+  beforeConnect(){ state=null; closeModal(); roleOpen=false; roleSeen={}; teamSel=[]; exSel=null; watchSel=null; dblSel=[]; asDouble=false; },
   onState(m){ const prev=state; state=m; afterState(prev); autoSeat(); render(); },
   onMessage(){},
   onClosed(){ state=null; closeModal(); render(); },
@@ -244,7 +251,14 @@ const cardCls=c=>cval(c)==="success"?"s":cval(c)==="fail"?"f":"m";
 const qcHtml=c=>`<div class="qc ${cardCls(c)}" title="${esc(CARD(c).name)}">${CARD(c).icon}</div>`;
 const cardTag=c=>`${CARD(c).icon}${esc(CARD(c).name)}`;
 function curActSeat(){ const ms=mySeats(); if(!ms.length) return null; if(actSeat==null||!ms.includes(actSeat)) actSeat=ms[0]; return actSeat; }
+// 身份信息签名:私密笔记条数 + 当前阵营(湖中仙女验人 / 王者之剑原卡 / 被招募 都会让它变)
+const roleSig=s=>(s.notes||[]).length+"|"+(s.teamNow||"")+"|"+(s.role||"");
+function markRoleSeen(){ for(const n of state.youHold||[]){ const s=state.seats[n]; if(s) roleSeen[n]=roleSig(s); } }
+function roleHasNew(){ return (state.youHold||[]).some(n=>{ const s=state.seats[n]; return s&&s.role&&roleSeen[n]!==undefined&&roleSeen[n]!==roleSig(s); }); }
 function afterState(prev){
+  // 新一局(从准备进入对局)/ 回到准备 / 首次拿到状态:身份卡收起,当前信息算已看过
+  if(!prev||state.phase==="setup"||(prev.phase==="setup"&&state.phase!=="setup")){ roleOpen=false; roleSeen={}; markRoleSeen(); }
+  else { for(const n of state.youHold||[]) if(roleSeen[n]===undefined&&state.seats[n]) roleSeen[n]=roleSig(state.seats[n]); } // 中途新认领的座位:当前信息不算"新"
   const key=state.phase+":"+state.questNo+":"+(state.history||[]).length+":"+(curQ()&&curQ().sub);
   if(prev&&(prev.phase!==state.phase||prev.questNo!==state.questNo)){ teamSel=[]; exSel=null; watchSel=null; dblSel=[]; asDouble=false; modalSel=null; }
   afterState.k=key;
@@ -562,7 +576,12 @@ function viewResult(){
 }
 function viewMyRoles(){
   const ms=mySeats(); if(!ms.length) return "";
-  let h=`<div class="card secret"><h2>🪪 我的身份 <span class="tag">只有本机可见</span></h2>`;
+  if(!roleOpen){ // 收起:不渲染角色名/阵营/卡图/开局信息/笔记,边框也不带阵营色
+    const nw=roleHasNew();
+    return `<div class="card secret"><h2 class="rtog" data-a="roleToggle">🪪 我的身份${nw?'<span class="rnew">有新信息</span>':""} <span class="tag">点击查看 · 只有本机可见</span></h2><div class="rhide" data-a="roleToggle">🙈 已隐藏,防旁边的人瞥见 · 点这里查看${ms.length>1?"(共 "+ms.length+" 个座位)":""}</div></div>`;
+  }
+  markRoleSeen();
+  let h=`<div class="card secret"><h2 class="rtog" data-a="roleToggle">🪪 我的身份 <span class="tag">点击收起 · 只有本机可见</span></h2>`;
   for(const n of ms){ const s=state.seats[n]; const r=R[s.role]; if(!r) continue;
     const team=s.teamNow||r.team;
     h+=`<div class="rolebig ${team}">${s.img?`<img class="rimg" src="${esc(imgUrl(s.img))}" alt="" data-a="bigimg" data-f="${esc(s.img)}" data-t="${esc(r.name)}" onerror="this.outerHTML='<div class=ic>${r.icon}</div>'"/>`:`<div class="ic">${r.icon}</div>`}<div class="grow"><div class="rn">${n}号 · ${esc(r.name)} ${tmHtml(team)}${team!==r.team?` <span class="chip">${s.recruited?"已被招募,转为坏人":"阵营已互换"}</span>`:""}</div><div class="re">${esc(r.desc)}</div></div></div>`;
@@ -570,7 +589,7 @@ function viewMyRoles(){
     if(s.info) h+=`<div class="note">${esc(s.info)}</div>`;
     for(const t of (s.notes||[])) h+=`<div class="note">${esc(t)}</div>`;
   }
-  return h+`</div>`;
+  return h+`<div class="rfold"><button class="sm ghost" data-a="roleToggle">🙈 收起身份</button></div></div>`;
 }
 function viewLog(){ return `<div class="card"><details><summary>📜 日志(公开)</summary><div class="log">${(state.log||[]).map(l=>`<div>${esc(l)}</div>`).join("")}</div></details></div>`; }
 
@@ -590,6 +609,7 @@ document.addEventListener("click",e=>{
     case "close": closeModal(); break;
     case "closeMask": if(e.target===b) closeModal(); break;
     case "rename": RC.promptRename(); break;
+    case "roleToggle": roleOpen=!roleOpen; if(roleOpen) markRoleSeen(); render(); break;
     case "codex": openCodex(); break;
     case "codexOf": openCodex(b.dataset.k); break;
     case "hist": openHistory(); break;

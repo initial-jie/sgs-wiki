@@ -65,6 +65,12 @@ body.disconnected #app{opacity:.5;pointer-events:none;filter:grayscale(.35)}
 .rolebig .ic{font-size:40px;line-height:1}
 .rolebig .rn{font-weight:900;font-size:22px;letter-spacing:.1em;color:#fff}
 .rolebig .re{font-size:12px;color:var(--fg-soft)}
+/* 身份卡收起/展开(防旁人瞥见):收起时不渲染任何角色/阵营内容 */
+.card h2.rtog{cursor:pointer;-webkit-user-select:none;user-select:none}
+.rhide{display:flex;align-items:center;justify-content:center;gap:8px;padding:14px 10px;border:1px dashed var(--line);border-radius:10px;background:rgba(10,13,26,.6);color:var(--fg-soft);font-size:14px;cursor:pointer}
+.rnew{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;background:var(--red);color:#fff;font-size:11px;font-weight:700;letter-spacing:0;vertical-align:middle}
+.rnew::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#fff;margin-right:4px;vertical-align:middle}
+.rfold{margin-top:8px;text-align:center}
 .rolebig.village{border-color:rgba(90,169,255,.5)} .rolebig.werewolf{border-color:rgba(255,90,78,.6)} .rolebig.tanner{border-color:rgba(232,184,74,.6)} .rolebig.vampire{border-color:rgba(192,132,252,.6)} .rolebig.indep{border-color:rgba(143,211,200,.6)}
 
 /* 圆桌 */
@@ -186,6 +192,7 @@ let clockOffset=0;                 // serverNow - Date.now()
 let actSeat=null;                  // 多座位代持时当前操作的座位
 let sel={seats:[],center:[]};      // 当前行动的选牌
 let voteSel=null;                  // 投票选中的目标
+let roleOpen=false, roleSeen={};   // 🪪 我的身份 收起/展开(本机内存,默认收起);roleSeen[座位]=上次看过时的笔记条数
 let narrOn=RoomClient.lsGet("onuw_narr")==="1"; // 本机是否语音播报
 let lastNarr=null, lastTickAt=0;
 
@@ -195,7 +202,7 @@ const RC=RoomClient.create({
     NOT_NIGHT:"现在不是夜晚",NOT_ACTOR:"这个阶段不轮到你",ALREADY_ACTED:"你已经行动过了",SELF_TARGET:"不能选自己",SHIELDED:"这张牌被护盾保护,不能动",MANDATORY:"这个行动必须执行,不能跳过",BAD_TARGET:"目标不合法",BAD_KIND:"现在不能做这个操作",
     NOT_LONE:"你不是唯一的狼人,不能看中央牌",NO_WOLF_CARD:"没有中央狼人牌",TARGET_IS_WOLF:"不能换给狼人同伴",HAS_ARTIFACT:"这名玩家已经有神器了",NO_ACTION:"这个角色没有夜晚行动",
     NOT_NARRATOR:"只有播报员设备能回报播报完成",NOT_DAY:"现在不是白天",NOT_SPEAKER:"还没轮到你发言",NOT_YET:"讨论时间还没到",NOT_VOTE:"现在不是投票时间",TARGET_IS_VAMP:"不能给吸血鬼放印记",NOT_ADJACENT:"病患只能放给左右邻座"},
-  beforeConnect(){ state=null; closeModal(); sel={seats:[],center:[]}; voteSel=null; lastNarr=null; },
+  beforeConnect(){ state=null; closeModal(); roleOpen=false; roleSeen={}; sel={seats:[],center:[]}; voteSel=null; lastNarr=null; },
   onState(m){ const prev=state; state=m; clockOffset=(m.serverNow||Date.now())-Date.now(); afterState(prev); autoSeat(); render(); },
   onMessage(){},
   onClosed(){ state=null; closeModal(); render(); },
@@ -303,7 +310,16 @@ function ding(){ if(!narrOn) return; try{ actx=actx||new (window.AudioContext||w
 function setNarr(on){ narrOn=on; RoomClient.lsSet("onuw_narr",on?"1":"0"); if(on){ try{ speechSynthesis.cancel(); speak("语音播报已开启",true);}catch(e){} if(state&&RC.connected) act("setNarrator"); } else { try{speechSynthesis.cancel();}catch(e){} } render(); }
 const isNarrator=()=>state&&state.narrator===RC.deviceId;
 // 状态变化 → 该播什么(只播一次;所有设备算出同样的 key,只有开了播报的设备出声)
+// 身份卡"有新信息":笔记条数变了且还没展开看过(夜里「我的行动」面板本来就显示笔记,夜晚算已看过)
+const roleSig=s=>(s.notes||[]).length+"|"+(s.initRole||"");
+function markRoleSeen(){ for(const n of state.youHold||[]){ const s=state.seats[n]; if(s) roleSeen[n]=roleSig(s); } }
+function roleHasNew(){ return (state.youHold||[]).some(n=>{ const s=state.seats[n]; return s&&s.initRole&&roleSeen[n]!==undefined&&roleSeen[n]!==roleSig(s); }); }
 function afterState(prev){
+  if(state){
+    if(!prev||state.phase==="setup"||(prev.phase==="setup"&&state.phase!=="setup")){ roleOpen=false; roleSeen={}; markRoleSeen(); }
+    else if(state.phase==="night") markRoleSeen();
+    else for(const n of state.youHold||[]) if(roleSeen[n]===undefined&&state.seats[n]) roleSeen[n]=roleSig(state.seats[n]);
+  }
   if(!state||!DATA) return;
   let key=null, text=null;
   if(state.phase==="night"&&state.night){
@@ -643,12 +659,17 @@ function viewResult(){
 }
 function viewMyRoles(){
   const ms=mySeats(); if(!ms.length) return "";
-  let h=`<div class="card secret"><h2>🪪 我的身份 <span class="tag">只有本机可见</span></h2>`;
+  if(!roleOpen){ // 收起:不渲染角色名/阵营/卡图/笔记,边框也不带阵营色
+    const nw=roleHasNew();
+    return `<div class="card secret"><h2 class="rtog" data-a="roleToggle">🪪 我的身份${nw?'<span class="rnew">有新信息</span>':""} <span class="tag">点击查看 · 只有本机可见</span></h2><div class="rhide" data-a="roleToggle">🙈 已隐藏,防旁边的人瞥见 · 点这里查看${ms.length>1?"(共 "+ms.length+" 个座位)":""}</div></div>`;
+  }
+  markRoleSeen();
+  let h=`<div class="card secret"><h2 class="rtog" data-a="roleToggle">🪪 我的身份 <span class="tag">点击收起 · 只有本机可见</span></h2>`;
   for(const n of ms){ const s=state.seats[n]; const r=R[s.initRole]; if(!r) continue;
     h+=`<div class="rolebig ${r.team}">${rimg(r.key)?`<img class="rimg big" src="${esc(rimg(r.key))}" alt="" onerror="this.outerHTML='<div class=ic>${r.icon}</div>'"/>`:`<div class="ic">${r.icon}</div>`}<div class="grow"><div class="rn">${n}号 · ${esc(r.name)} ${tmHtml(r.team)}</div><div class="re">${esc(r.desc)}</div>${state.phase!=="night"&&s.artifact?`<div style="margin-top:4px"><button class="xs warn" data-a="artifact" data-s="${n}">🏺 看我的神器</button></div>`:""}</div></div>`;
     if(state.phase!=="night") h+=notesHtml(s);
   }
-  h+=`<div class="hint">⚠ 你面前的牌可能已经被换走——你只知道自己拿到的初始角色和夜里看到的信息。</div></div>`;
+  h+=`<div class="hint">⚠ 你面前的牌可能已经被换走——你只知道自己拿到的初始角色和夜里看到的信息。</div><div class="rfold"><button class="sm ghost" data-a="roleToggle">🙈 收起身份</button></div></div>`;
   return h;
 }
 function viewLog(){ return `<div class="card"><details><summary>📜 日志(公开)</summary><div class="log">${(state.log||[]).map(l=>`<div>${esc(l)}</div>`).join("")}</div></details></div>`; }
@@ -707,6 +728,7 @@ document.addEventListener("click",e=>{
     case "close": closeModal(); break;
     case "closeMask": if(e.target===b) closeModal(); break;
     case "rename": RC.promptRename(); break;
+    case "roleToggle": roleOpen=!roleOpen; if(roleOpen) markRoleSeen(); render(); break;
     case "codex": openCodex(); break;
     case "codexOf": openCodex(b.dataset.k); break;
     case "narr": setNarr(!narrOn); break;
